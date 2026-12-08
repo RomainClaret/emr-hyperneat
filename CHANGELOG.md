@@ -3,6 +3,56 @@
 Notable changes to the released `emr_hyperneat` package. The version tracks
 `emr_hyperneat/_version.py`.
 
+## 0.4.0
+
+No computed value changes on CPUs under the default settings. TensorNEAT moves to a version whose CPPN forward
+is faster, and the CPPN query runs its genomes one at a time on CPUs.
+
+### Changed
+
+- **TensorNEAT 5e6af0d** (from 49c193d). It brings upstream TensorNEAT up to `ee204900e8`: gradient support
+  (`BaseGenome.grad`), crossover by hash, and batched evaluation (`pop_batch_size`). From other forks it takes:
+  - a fix for fitness-based species sizing (`species_number_calculate_by: fitness`; the default is `rank`): an
+    empty or stagnated species slot made every species' offspring rate NaN;
+  - two options, off by default and unused by EMR-HyperNEAT: `member_parents_only` keeps a small species'
+    parents and elites within it, and `max_in_degree` stores a node's inbound connections in a padded table.
+
+  Its own changes to the CPPN forward:
+  - the forward stops at the end of its topological order;
+  - it walks the order without its input nodes, whose steps a batched query computed and discarded;
+  - a summing node's update takes one select per input, and its activation is selected as a batched query
+    selects it;
+  - float64 genomes hash in crossover;
+  - a node's update is a select, so a batched forward gives the same bits whatever the batch.
+
+  Under the default settings every EMR-HyperNEAT value is unchanged on arm64 and x86 CPUs: the
+  defect-regression, path and substrate digests, this suite with its arm64 golden values, and the CPPN forward
+  bit for bit on an RTX 2080 Ti. A generation is faster: XOR, feed-forward, h->h cache off, population 150, on an
+  x86 CPU (16 cores of a Xeon E5-2683 v4), it takes 0.63 of 0.3.4's time at depth 3 and 0.50 at depth 5.
+- **The CPPN query maps its genomes one at a time on CPUs** (`execution.cppn_query_mapping`, default `auto`).
+  - A query used to batch its chunk of genomes (vmapped). Now each runs only its own branches and loop steps, in
+    a working set that fits a core's cache.
+  - `auto` maps every query on x86 CPUs and from 2,048 positions on other CPUs, and keeps the batched query on
+    GPUs and TPUs.
+  - On a CPU the outputs are the same bits under every mapping. On a GPU, `per_genome` changes some outputs by a
+    few ulp, because a GPU's reductions round by batch shape.
+  - XOR, feed-forward, h->h cache off, on the same x86 CPU: a generation takes 0.11 of 0.3.4's time at depth 5
+    and population 150, 0.13 at population 1,000, and 0.55 at depth 3.
+
+### Added
+
+- `execution.cppn_query_mapping` (`auto`, `vmap` or `per_genome`) and `execution.cppn_query_map_from` (the
+  positions from which `auto` maps a CPU query). The environment variable `EMR_CPPN_QUERY_MAPPING` overrides
+  `auto` for a process.
+
+### Tests and CI
+
+- `tests/test_query_mapping.py`, in the nightly's shard 2, tests:
+  - the rule `auto` follows, by CPU and device;
+  - the settings, the environment's override and the refusals;
+  - the same bits under both mappings at 64, 98, 99 and 340 positions on an evolved population. A TensorNEAT
+    whose forward runs a real switch on one genome fails it at 98 and 99 positions on an Apple M-series CPU.
+
 ## 0.3.4
 
 No computed value changes: this release fixes the end of `run_experiment` and adds tests.

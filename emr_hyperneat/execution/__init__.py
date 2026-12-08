@@ -153,6 +153,23 @@ class ExecutionConfig:
     palettes, the node-list model, the multi-device routes).
     """
 
+    # the CPPN query's mapping over genomes
+    cppn_query_mapping: str = "auto"
+    """How a CPPN query runs its chunk of genomes: `auto`, `vmap` or `per_genome`.
+
+    `vmap` batches them; `per_genome` maps them one at a time, so each genome runs only its own
+    branches and loop steps, in a working set that fits a core's cache. `auto` maps one at a time on
+    a CPU from `cppn_query_map_from` positions (by default every query on an x86 CPU, and from 2,048
+    positions on other CPUs) and vmaps on GPUs and TPUs; the environment variable
+    `EMR_CPPN_QUERY_MAPPING` overrides `auto` for a process. On a CPU, with the pinned TensorNEAT,
+    the outputs are the same bits under every mapping, so `auto` changes speed alone. On a GPU,
+    `per_genome` changes some outputs by a few ulp (the reductions' rounding follows the batch
+    shape). Applies to the whole process (`emrhyperneat_base.set_cppn_query_mapping`).
+    """
+    cppn_query_map_from: Optional[int] = None
+    """The positions from which `auto` maps a CPU query one genome at a time; None for the CPU's
+    default."""
+
     # diagnostics
     verbose: bool = False
 
@@ -233,6 +250,8 @@ _DIRECT_KEYS = (
     "disk_offload_path",
     "compaction_bucket",
     "generation_loop",
+    "cppn_query_mapping",
+    "cppn_query_map_from",
     "verbose",
 )
 #: Every key of the `execution:` block; EMRHyperNEAT.create_config raises on any other, so a
@@ -300,6 +319,18 @@ def parse_execution_config(
         raise ValueError(
             "execution.generation_loop must be 'python' or 'while_loop', got "
             f"{config.generation_loop!r}"
+        )
+    if config.cppn_query_mapping not in ("auto", "vmap", "per_genome"):
+        raise ValueError(
+            "execution.cppn_query_mapping must be 'auto', 'vmap' or 'per_genome', got "
+            f"{config.cppn_query_mapping!r}"
+        )
+    map_from = config.cppn_query_map_from
+    if map_from is not None and (isinstance(map_from, bool) or not isinstance(map_from, int)
+                                 or map_from < 0):
+        raise ValueError(
+            "execution.cppn_query_map_from must be null or a count of positions, got "
+            f"{map_from!r}"
         )
 
     return config
