@@ -13,8 +13,8 @@ quadtree driven by CPPN-output variance. That quadtree is serial and CPU-bound, 
 method at small substrates. EMR-HyperNEAT replaces it with:
 
 - **Eager multi-resolution substrate discovery**: a pre-computed hierarchical grid (4^(level+1)
-  candidate positions per level) is evaluated all at once as batched tensor arithmetic that `vmap`s
-  across the whole population, instead of one quadtree per genome.
+  candidate positions per level) is evaluated all at once as tensor arithmetic, which on a GPU
+  `vmap`s across the whole population, instead of one quadtree per genome.
 - **Post-hoc variance masking**: after the eager evaluation, a cell below the top level is reached
   when its parent was reached and the variance of the CPPN outputs over the parent's four children
   passes a threshold (under the default `variance_rule: canonical`), the gate ES-HyperNEAT's
@@ -65,8 +65,9 @@ delegated to TensorNEAT.
    level *l+1* (340 candidate positions in total at `max_depth: 3`). For every (genome, source
    node, candidate position) triple the CPPN is evaluated on the input vector
    `[x1, y1, x2, y2, bias]`, or a 7-input variant that adds the source->target offsets when geometry
-   seeding is enabled. The whole query is one batched tensor computation `vmap`ped across the
-   population; nothing is sequential per genome.
+   seeding is enabled. On a GPU the whole query is one batched tensor computation `vmap`ped across
+   the population; on a CPU the genomes can run one after another, which is faster there and gives
+   the same bits ([`cppn_query_mapping`](configuration.md#how-a-cppn-query-runs-its-genomes)).
 3. **Mask by variance.** Within each region of the grid, the variance of the CPPN's output field
    decides whether that region carries structure. A reached cell's four children are reached when
    the variance of their outputs passes `variance_threshold` (under the default

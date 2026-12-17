@@ -61,12 +61,16 @@ computation across layouts (the execution modes, compaction on and off, the scan
 against its loop form) are bitwise on XLA:CPU and hold to float32 rounding on a GPU, where kernels
 are chosen per shape; the tests switch on `jax.default_backend()` through
 `conftest.assert_trajectories_agree` (`rtol` 1e-4, `conftest.GPU_TRAJECTORY_RTOL`, set from an RTX
-2080 Ti measurement whose largest difference was 3.4e-6). The recurrent substrate API's forwards are
-compared on a GPU in the genomes that one ulp (a unit in the last place, the gap between adjacent
-float32 values) in the weights does not move past that `rtol` of 1e-4
-(`test_substrate_recurrent.py`): with dynamic h->h aggregation a GPU's forward differs from itself
-between calls, and so, by the same scatter-add, does the `drive_once` rule's (measured with
-neuromodulation, below). On an NVIDIA T4 and an NVIDIA L4 (jax 0.6.1,
+2080 Ti measurement whose largest difference was 3.4e-6). `test_recurrent_rule.py` takes that 1e-4
+of the compared array's largest value rather than of each value: under `drive_once` a GPU's
+scatter-add can round the same settling differently from run to run, and on an NVIDIA V100, L40S,
+A100 and H100 that moved a state near zero by more than 1e-4 of itself; the largest difference
+measured between two such settlings was 4.6e-6 of the array's largest value, on the H100. The
+recurrent substrate API's forwards are compared on a GPU in the genomes that one ulp (a unit in the
+last place, the gap between adjacent float32 values) in the weights does not move past that
+`rtol` of 1e-4 (`test_substrate_recurrent.py`): with dynamic h->h aggregation a GPU's forward
+differs from itself between calls, and so, by the same scatter-add, does the `drive_once` rule's
+(measured with neuromodulation, below). On an NVIDIA T4 and an NVIDIA L4 (jax 0.6.1,
 `JAX_DEFAULT_MATMUL_PRECISION=highest`) the neuromodulated recurrent forward under `drive_once`
 repeated its outputs only within 1.74e-4 (the L4), so `test_substrate_recurrent_neuromodulation.py`
 compares that rule's repeats within `GPU_SCATTER_ATOL` (1e-3) on a GPU. A settling state differs

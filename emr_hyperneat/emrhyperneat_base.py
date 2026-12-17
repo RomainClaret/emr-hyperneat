@@ -1179,13 +1179,13 @@ _per_device_cache_lock = threading.Lock()
 
 #: How a CPPN query runs its chunk of genomes (ExecutionConfig.cppn_query_mapping): `vmap` batches
 #: them (a vmap over genomes of a vmap over positions); `per_genome` maps them one at a time
-#: (`lax.map`), so each genome runs only its own branches and its own number of loop steps, in a
-#: working set that fits a core's cache; `auto` maps one at a time on a CPU from a number of query
-#: positions that depends on the CPU, and vmaps elsewhere. On a CPU, with the pinned TensorNEAT,
-#: whose forward computes a summing node's activation as a vmap does, the outputs are the same bits
-#: either way, so the mapping there is speed alone. On a GPU the reductions' rounding follows the
-#: batch shape, so `per_genome` changes some outputs there by a few ulp, and is slower below a few
-#: thousand positions: `auto` keeps the vmap.
+#: (`lax.map`), so each genome runs only its own number of loop steps, in a working set that fits a
+#: core's cache; `auto` maps one at a time on a CPU from a number of query positions that depends on
+#: the CPU, and vmaps elsewhere. On a CPU, with the pinned TensorNEAT, whose forward computes a
+#: summing node's activation as a vmap does, the outputs are the same bits either way, so the
+#: mapping there is speed alone. On a GPU the reductions' rounding follows the batch shape, so
+#: `per_genome` can change some outputs there by a few ulp, and is slower below a few thousand
+#: positions: `auto` keeps the vmap.
 CPPN_QUERY_MAPPINGS = ('auto', 'vmap', 'per_genome')
 #: The positions from which `auto` maps one genome at a time, by `platform.machine()`. On an x86
 #: CPU a chunk's vmapped working set (100 genomes x positions x node values) outgrows the caches
@@ -1194,19 +1194,17 @@ CPU_QUERY_MAP_FROM = {'x86_64': 0, 'AMD64': 0}
 DEFAULT_CPU_QUERY_MAP_FROM = 2048
 #: The environment variable that overrides `auto` for a process (`vmap` or `per_genome`).
 CPPN_QUERY_MAPPING_ENV = 'EMR_CPPN_QUERY_MAPPING'
+#: What `auto` means for the process: a mapping and a map_from (`set_cppn_query_mapping`).
 _cppn_query_mapping: Tuple[str, Optional[int]] = ('auto', None)
 
 
-def set_cppn_query_mapping(mapping: str = 'auto', map_from: Optional[int] = None) -> None:
-    """Set how this process's CPPN queries map their genomes (ExecutionConfig's two keys).
-
-    Query functions built before the change are dropped, so the next query is built under it.
+def _checked_cppn_query_mapping(mapping: str, map_from: Optional[int]) -> Tuple[str, Optional[int]]:
+    """``(mapping, map_from)``, ExecutionConfig's two keys, checked.
 
     Raises:
         ValueError: If MAPPING is not one of CPPN_QUERY_MAPPINGS, or MAP_FROM not None or a
             non-negative count of positions.
     """
-    global _cppn_query_mapping
     if mapping not in CPPN_QUERY_MAPPINGS:
         raise ValueError(f'cppn_query_mapping must be one of {CPPN_QUERY_MAPPINGS}, '
                          f'got {mapping!r}')
@@ -1214,18 +1212,39 @@ def set_cppn_query_mapping(mapping: str = 'auto', map_from: Optional[int] = None
                                  or map_from < 0):
         raise ValueError(f'cppn_query_map_from must be None or a count of positions, '
                          f'got {map_from!r}')
-    if (mapping, map_from) != _cppn_query_mapping:
-        _cppn_query_mapping = (mapping, map_from)
-        with _per_device_cache_lock:
-            _per_device_vmap_cache.clear()
+    return mapping, map_from
 
 
-def maps_genomes_one_at_a_time(platform_name: str, num_positions: int) -> bool:
-    """Whether a query of NUM_POSITIONS positions on a PLATFORM_NAME device maps one genome at a
-    time."""
+def set_cppn_query_mapping(mapping: str = 'auto', map_from: Optional[int] = None) -> None:
+    """Set what `auto` means for this process: how the CPPN queries map their genomes where no
+    configuration names a mapping or a map_from (ExecutionConfig's two keys).
+
+    The compiled queries are cached by mapping, so the next query follows the change.
+
+    Raises:
+        ValueError: As `_checked_cppn_query_mapping`.
+    """
+    global _cppn_query_mapping
+    _cppn_query_mapping = _checked_cppn_query_mapping(mapping, map_from)
+
+
+def cppn_query_mapping_of(cppn_forward: Any = None) -> Tuple[str, Optional[int]]:
+    """The mapping and map_from of the queries through CPPN_FORWARD: those its EMRHyperNEAT keeps
+    on it (`_apply_execution_config`), except that an `auto` and a map_from of None follow the
+    process's."""
+    mapping, map_from = getattr(cppn_forward, 'cppn_query_mapping', ('auto', None))
+    process_mapping, process_map_from = _cppn_query_mapping
+    return (process_mapping if mapping == 'auto' else mapping,
+            process_map_from if map_from is None else map_from)
+
+
+def maps_genomes_one_at_a_time(platform_name: str, num_positions: int,
+                               cppn_forward: Any = None) -> bool:
+    """Whether a query of NUM_POSITIONS positions through CPPN_FORWARD on a PLATFORM_NAME device
+    maps one genome at a time."""
     import os
     import platform
-    mapping, map_from = _cppn_query_mapping
+    mapping, map_from = cppn_query_mapping_of(cppn_forward)
     if mapping == 'auto':
         mapping = os.environ.get(CPPN_QUERY_MAPPING_ENV, 'auto')
         if mapping not in CPPN_QUERY_MAPPINGS:
@@ -1269,8 +1288,8 @@ def _create_query_fn_for_device(cppn_forward: Any, device_id: int, flatten: bool
             """Query all CPPNs at all positions, vmapped or one genome at a time.
 
             state is an explicit parameter to ensure correct device placement. The mapping
-            (maps_genomes_one_at_a_time) is fixed when the function is traced, from the device
-            and the number of positions.
+            (maps_genomes_one_at_a_time) is fixed when the function is traced, from the device,
+            the number of positions and the forward's setting.
             """
             def query_single_cppn(cppn_tuple):
                 """Query one CPPN at all positions."""
@@ -1280,7 +1299,7 @@ def _create_query_fn_for_device(cppn_forward: Any, device_id: int, flatten: bool
                 return outputs.flatten() if flatten else outputs
 
             cppns = (cppns_nodes, cppns_conns, cppns_conn_attrs, cppns_node_attrs)
-            if maps_genomes_one_at_a_time(device.platform, inputs.shape[0]):
+            if maps_genomes_one_at_a_time(device.platform, inputs.shape[0], cppn_forward):
                 return jax.lax.map(query_single_cppn, cppns)
             return jax.vmap(query_single_cppn, in_axes=((0, 0, 0, 0),))(cppns)
 
@@ -1303,8 +1322,9 @@ def _get_device_specific_query_fn(device_id: int, cppn_forward: Any):
     Returns:
         JIT-compiled query function for this device
     """
-    # Cache key includes id(cppn_forward) to handle different CPPN functions
-    cache_key = (device_id, id(cppn_forward))
+    # Cache key includes id(cppn_forward) to handle different CPPN functions, and its mapping, which
+    # the function is traced under
+    cache_key = (device_id, id(cppn_forward), cppn_query_mapping_of(cppn_forward))
 
     with _per_device_cache_lock:
         if cache_key not in _per_device_vmap_cache:

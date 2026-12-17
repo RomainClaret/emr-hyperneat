@@ -1017,7 +1017,7 @@ class EMRHyperNEAT(AliasesMixin, PaletteMixin, ModesMixin, ChampionMixin, Routes
         # execution.generation_loop 'while_loop': the compiled loop per history capacity
         # (max_generations), cleared where the configuration it read can change (create_config,
         # initialize, _recompile_tell)
-        self._generation_loop_cache: Dict[int, Callable] = {}
+        self._generation_loop_cache: Dict[Tuple[int, Tuple[str, Optional[int]]], Callable] = {}
 
         # Forward pass mode
         self._forward_mode: ForwardPassMode = ForwardPassMode.DENSE_ONLY

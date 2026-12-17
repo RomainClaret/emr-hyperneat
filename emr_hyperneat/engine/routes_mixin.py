@@ -7,7 +7,11 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from emr_hyperneat.emrhyperneat_base import MultiGPUStrategy, get_hierarchical_grid
+from emr_hyperneat.emrhyperneat_base import (
+    MultiGPUStrategy,
+    cppn_query_mapping_of,
+    get_hierarchical_grid,
+)
 from emr_hyperneat.engine.discovery import _sparse_cap_run_start, sparse_cap_run_record
 from emr_hyperneat.engine.metrics import float32_threshold
 from emr_hyperneat.engine.parallel import (
@@ -510,8 +514,8 @@ class RoutesMixin:
             setattr(self, name, None)
 
     def _generation_loop_executable(self, max_generations: int) -> Callable:
-        """The compiled while_loop for a history capacity, built once and cached until the
-        configuration can change.
+        """The compiled while_loop for a history capacity and the CPPN query's mapping, built once
+        and cached until the configuration can change.
 
         Its arguments are the state, the query rows, the data and the threshold (arguments, never
         closure constants, so the executable holds no run's data); the configuration and the
@@ -520,7 +524,8 @@ class RoutesMixin:
         in JAX's default float, the fitness's own dtype: float32, or float64 under x64 (float32
         carries would not hold a float64 fitness).
         """
-        loop = self._generation_loop_cache.get(max_generations)
+        key = (max_generations, cppn_query_mapping_of(self._jitted_cppn_forward))
+        loop = self._generation_loop_cache.get(key)
         if loop is not None:
             return loop
 
@@ -556,7 +561,7 @@ class RoutesMixin:
             return jax.lax.while_loop(keep_going, generation_step, carry)
 
         loop = jax.jit(run)
-        self._generation_loop_cache[max_generations] = loop
+        self._generation_loop_cache[key] = loop
         return loop
 
     def _run_until_threshold_while_loop(

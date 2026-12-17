@@ -930,6 +930,30 @@ One related knob lives outside the `execution` block: `emr_hyperneat.population_
 the largest level's query carry fits `target_shard_gb`, and chunks only where the unchunked query
 would OOM. Per-genome query results are independent, so chunking never changes values.
 
+### How a CPPN query runs its genomes
+
+`execution.cppn_query_mapping` (default `"auto"`) sets how the CPPN queries run their genomes, under
+every execution mode: the queries of the weights into and out of the grid, of the self-connections,
+and of the hidden-to-hidden discovery under `hh_discovery_mode: union`.
+
+- `"vmap"`: a chunk of genomes in one batch.
+- `"per_genome"`: one genome at a time, so each runs only its own number of loop steps, in a working
+  set that fits a core's cache.
+- `"auto"`: `"per_genome"` on a CPU from `execution.cppn_query_map_from` positions up, and `"vmap"`
+  on GPUs and TPUs. `cppn_query_map_from` is `None` by default: every query on an x86 CPU, and from
+  2,048 positions on other CPUs.
+
+On a CPU, with the pinned TensorNEAT, both give the same bits, so the setting changes speed alone
+(the [changelog](../CHANGELOG.md) has 0.4.0's times on one x86 CPU). On a GPU `"per_genome"` can
+change some outputs by a few ulp, because a GPU's reductions round by batch shape, and is slower
+below a few thousand positions.
+
+The setting belongs to the `EMRHyperNEAT` whose configuration names it. The environment variable
+`EMR_CPPN_QUERY_MAPPING` (`vmap` or `per_genome`) replaces `"auto"` for a process; a mapping named
+in a configuration wins over it. The per-genome hidden-to-hidden discovery, the pipeline that
+`FULL_PIPELINE_PARALLEL` runs on several devices and the node-list model query the CPPN in their own
+way and do not read the setting.
+
 ### The generation loop
 
 `execution.generation_loop` (default `"python"`) sets how `run_until_threshold` iterates its
@@ -1003,6 +1027,34 @@ the defaults shown; an unknown setting raises:
 reproduce a 0.1.0 run that set them. Any other key in the `neat` block is not read: it raises (an
 operator setting placed there names its block), except `species_size`, which the per-node paper's
 runners carry and which is accepted.
+
+## `cppn.activation`: the CPPN's functions
+
+```python
+"cppn": {"activation": {"options": ["tanh", "sin", "gauss"], "default": "tanh", "mutate_rate": 0.5}}
+```
+
+These are the defaults. `options` are the functions a hidden node of the CPPN can have: mutation
+redraws a node's function among them with probability `mutate_rate`. `default` must be one of them
+(the first when the block leaves it out), and is also the function of the CPPN's output, which the
+weights are read from.
+
+| Name | Function |
+|---|---|
+| `tanh`, `sin`, `cos`, `abs` | as named |
+| `sigmoid` | `1 / (1 + exp(-z))` |
+| `gauss` | `exp(-z**2)` |
+| `relu` | `max(z, 0)` |
+| `identity` | `z` |
+| `square`, `cube` | `z**2`, `z**3` |
+
+Another name raises. `square` and `cube` can overflow along a chain of nodes; a CPPN output that is
+not finite gives weight 0.
+
+**Up to 0.4.0, `cos`, `abs`, `square` and `cube` ran as `sigmoid`.** The configuration accepted
+them, and their nodes computed a sigmoid; so did the output when `cos`, `square` or `cube` was the
+default. To reproduce such a run, put `sigmoid` in their place. A run with `abs` as the default
+needs 0.4.0 itself: its nodes were sigmoids and its output an absolute value.
 
 ## Settings that raise instead of being ignored
 

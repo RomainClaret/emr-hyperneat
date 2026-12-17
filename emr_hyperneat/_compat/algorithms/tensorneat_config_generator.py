@@ -13,13 +13,38 @@ This generator:
 Naming coherence with PUREPLESConfigGenerator pattern.
 """
 
-from typing import Any, Union
+from typing import Any, Callable, Dict, Union
 import logging
 
 from emr_hyperneat._compat.schemas import NEATConfig, HyperNEATConfig
 from emr_hyperneat._compat.core.parameter_support_validator import ParameterSupportValidator
 
 logger = logging.getLogger(__name__)
+
+
+# The activations the schema accepts and TensorNEAT lacks, named as TensorNEAT names its own (it
+# drops the trailing underscore when it prints a genome).
+def cos_(z: Any) -> Any:
+    """The cosine."""
+    import jax.numpy as jnp
+    return jnp.cos(z)
+
+
+def square_(z: Any) -> Any:
+    """The square."""
+    return z * z
+
+
+def cube_(z: Any) -> Any:
+    """The cube."""
+    return z * z * z
+
+
+def _function_named(kind: str, name: str, functions: Dict[str, Callable]) -> Callable:
+    """The function called ``name``. A name without one raises: no other takes its place."""
+    if name not in functions:
+        raise ValueError(f"no {kind} function is named {name!r}; the names are {sorted(functions)}")
+    return functions[name]
 
 
 class TensorNEATConfigGenerator:
@@ -130,9 +155,11 @@ class TensorNEATConfigGenerator:
 
         Returns:
             Activation function object
+
+        Raises:
+            ValueError: No function has that name.
         """
-        # Map string names to TensorNEAT ACT module functions
-        # Only include functions actually available in TensorNEAT
+        # Every name the schema accepts (ActivationConfig)
         activation_map = {
             'sigmoid': act_module.sigmoid,
             'tanh': act_module.tanh,
@@ -141,9 +168,12 @@ class TensorNEATConfigGenerator:
             'sin': act_module.sin,
             'gauss': act_module.gauss,  # TensorNEAT's exp(-z²)
             'gauss_pureples': self._pureples_gaussian,  # PUREPLES exp(-z²/2)
-            # Note: TensorNEAT doesn't have: cos, abs, square, cube
+            'abs': act_module.abs,
+            'cos': cos_,
+            'square': square_,
+            'cube': cube_,
         }
-        return activation_map.get(name, act_module.sigmoid)
+        return _function_named('activation', name, activation_map)
 
     def _get_aggregation_function(self, name: str, agg_module):
         """Convert aggregation function name to TensorNEAT function.
@@ -154,13 +184,15 @@ class TensorNEATConfigGenerator:
 
         Returns:
             Aggregation function object
+
+        Raises:
+            ValueError: No function has that name.
         """
-        # TensorNEAT only supports 'sum' aggregation currently
+        # A node sums its inputs: ParameterSupportValidator refuses every other aggregation
         aggregation_map = {
             'sum': agg_module.sum,
-            # Other aggregation functions not supported by TensorNEAT yet
         }
-        return aggregation_map.get(name, agg_module.sum)
+        return _function_named('aggregation', name, aggregation_map)
 
     def _get_species_fitness_function(self, name: str, jax_module) -> Any:
         """Convert species fitness function name to JAX function.
@@ -171,13 +203,16 @@ class TensorNEATConfigGenerator:
 
         Returns:
             JAX numpy function object
+
+        Raises:
+            ValueError: No function has that name.
         """
         fitness_func_map = {
             'max': jax_module.numpy.max,
             'mean': jax_module.numpy.mean,
             'min': jax_module.numpy.min
         }
-        return fitness_func_map.get(name, jax_module.numpy.max)
+        return _function_named('species fitness', name, fitness_func_map)
 
     def build_neat_config(self, jax_module, act_module, agg_module) -> Any:
         """Build complete NEAT algorithm configuration.
@@ -262,9 +297,9 @@ class TensorNEATConfigGenerator:
             weight_upper_bound=genome_cfg.weight.max_value
         )
 
-        # Get output activation from schema
-        output_activation_name = genome_cfg.activation.default
-        output_transform = getattr(act_module, output_activation_name, act_module.sigmoid)
+        # The output takes the default activation
+        output_transform = self._get_activation_function(
+            genome_cfg.activation.default, jax_module, act_module)
 
         # Handle input_transform
         input_transform = None

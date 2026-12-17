@@ -158,13 +158,14 @@ class ExecutionConfig:
     """How a CPPN query runs its chunk of genomes: `auto`, `vmap` or `per_genome`.
 
     `vmap` batches them; `per_genome` maps them one at a time, so each genome runs only its own
-    branches and loop steps, in a working set that fits a core's cache. `auto` maps one at a time on
+    number of loop steps, in a working set that fits a core's cache. `auto` maps one at a time on
     a CPU from `cppn_query_map_from` positions (by default every query on an x86 CPU, and from 2,048
     positions on other CPUs) and vmaps on GPUs and TPUs; the environment variable
     `EMR_CPPN_QUERY_MAPPING` overrides `auto` for a process. On a CPU, with the pinned TensorNEAT,
     the outputs are the same bits under every mapping, so `auto` changes speed alone. On a GPU,
-    `per_genome` changes some outputs by a few ulp (the reductions' rounding follows the batch
-    shape). Applies to the whole process (`emrhyperneat_base.set_cppn_query_mapping`).
+    `per_genome` can change some outputs by a few ulp (the reductions' rounding follows the batch
+    shape). Applies to the EMRHyperNEAT it configures; `emrhyperneat_base.set_cppn_query_mapping`
+    sets what `auto` means for the process.
     """
     cppn_query_map_from: Optional[int] = None
     """The positions from which `auto` maps a CPU query one genome at a time; None for the CPU's

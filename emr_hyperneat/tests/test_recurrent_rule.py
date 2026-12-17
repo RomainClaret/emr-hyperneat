@@ -43,14 +43,25 @@ EPS = float(np.finfo(np.float32).eps)
 def _agree(actual, expected, exact=True):
     """Bit for bit on CPU where ``exact``; otherwise to float32 rounding.
 
-    GPU kernels are chosen by shape, so on a GPU equal arithmetic agrees to rounding only
-    (see conftest.exact_backend). The defects these tests guard moved fitness by 1e-2 or more.
+    On a GPU equal arithmetic agrees to rounding only: kernels are chosen by shape (see
+    conftest.exact_backend), and a scatter-add, such as the 'drive_once' rule's recurrent input
+    or the dynamic h->h aggregation, accumulates in an order that can change from run to run.
+    Rounding moves a value by a fraction of the magnitudes it is computed from, not of its own
+    size, so a settled state that a sum of larger terms brings near zero can sit many of its own
+    ulps apart. On a GPU the values therefore agree within GPU_TRAJECTORY_RTOL of the array's
+    largest finite magnitude, the scale conftest.assert_close_across_programs also takes for two
+    CPU programs; NaN must sit at the same entries and infinities must be equal. The defects these
+    tests guard moved fitness by 1e-2 or more.
     """
     if exact and exact_backend():
         np.testing.assert_array_equal(actual, expected)
+    elif exact_backend():
+        np.testing.assert_allclose(actual, expected, rtol=4 * EPS, atol=0)
     else:
-        rtol = 4 * EPS if exact_backend() else GPU_TRAJECTORY_RTOL
-        np.testing.assert_allclose(actual, expected, rtol=rtol, atol=0)
+        expected = np.asarray(expected)
+        finite = np.abs(expected[np.isfinite(expected)])
+        scale = float(finite.max()) if finite.size else 0.0
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=GPU_TRAJECTORY_RTOL * scale)
 
 
 def _emr(config):

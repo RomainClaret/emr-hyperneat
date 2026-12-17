@@ -12,8 +12,8 @@ from emr_hyperneat._compat.core.base_algorithm import AlgorithmMetrics
 from emr_hyperneat.emrhyperneat_base import (
     HierarchicalGridStructure,
     MultiGPUStrategy,
+    _checked_cppn_query_mapping,
     _subdivision_reach,
-    set_cppn_query_mapping,
 )
 from emr_hyperneat.engine.evaluation import (
     _auto_eval_chunk_size,
@@ -80,8 +80,14 @@ class ModesMixin:
         self._memmap_path = config.memmap_path
         self._use_cpu_grid = config.use_cpu_grid
         self._recurrent_target_memory_gb = config.recurrent_target_memory_gb
-        # the CPPN query's mapping over genomes, a process-wide setting of the query factory
-        set_cppn_query_mapping(config.cppn_query_mapping, config.cppn_query_map_from)
+        # How the CPPN queries map their genomes, kept on this object's compiled forward, which
+        # every query is given, so another EMRHyperNEAT of the process keeps its own (create_config
+        # makes the forward: the constructor, which applies the defaults, has none yet)
+        query_mapping = _checked_cppn_query_mapping(
+            config.cppn_query_mapping, config.cppn_query_map_from
+        )
+        if self._jitted_cppn_forward is not None:
+            self._jitted_cppn_forward.cppn_query_mapping = query_mapping
 
     def configure_offloading(
         self,

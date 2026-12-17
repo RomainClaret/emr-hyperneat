@@ -82,7 +82,12 @@ these papers' scripts makes (`evaluate_with_neurotransmitter` without a mode aft
 selected on modes other than `full` and `mse`; the list form of `run_generation_multitask`, after
 which `_cached_fitnesses`, `_last_fitnesses` and the extended metrics hold the aggregated fitness;
 the substrate API, whose `SubstrateConfig` gains a field), and its guarded softplus is off unless a
-configuration sets it.
+configuration sets it. 0.3.3 and 0.3.4 change no computed value, and on a CPU 0.4.0 changes none
+under the settings these papers' scripts use: its one fix that can change a run, TensorNEAT's
+species sizing by fitness, acts under `species_number_calculate_by: fitness`, which none of them
+sets. Nor does 0.4.1: the CPPN activations it corrects (`cos`, `abs`, `square` and `cube`) appear in
+none of these papers' configurations, which keep the default CPPN functions, and its other changes
+give the same values on a CPU.
 
 The paper-validation tests check each paper's recorded values on every release.
 

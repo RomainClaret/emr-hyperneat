@@ -808,7 +808,8 @@ def test_one_genome_alone_is_its_row_in_the_population(name):
             np.testing.assert_array_equal(np.asarray(getattr(alone, field))[0],
                                           np.asarray(getattr(population, field))[genome],
                                           err_msg=field)
-        _assert_same_program(np.asarray(substrate_forward(alone, inputs))[0], everyone[genome])
+        _assert_same_program(np.asarray(substrate_forward(alone, inputs))[0], everyone[genome],
+                             drive_once=population.config.settling_rule == "drive_once")
 
 
 # What the loop refuses and accepts
@@ -979,7 +980,8 @@ def test_a_given_neuromodulation_is_held_to_the_loops_rules():
     run = _run("steep_gate_drive_once_per_node")  # 'drive_once', per-node functions, 'initial_only'
     substrate, inputs, nm = run.substrate, run.inputs, run.neuromodulation
     without = substrate._replace(config=substrate.config._replace(neuromodulation=None))
-    _assert_same_program(substrate_forward(without, inputs, neuromodulation=nm), run.outputs)
+    _assert_same_program(substrate_forward(without, inputs, neuromodulation=nm), run.outputs,
+                         drive_once=True)
     every_iteration = without._replace(
         config=without.config._replace(hh_activation_mode="every_iteration"))
     with pytest.raises(ValueError, match="applies tanh at every step after the first"):

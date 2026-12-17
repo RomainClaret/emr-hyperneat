@@ -18,6 +18,7 @@ from emr_hyperneat.emrhyperneat_base import (
     batch_query_population_positions,
     compute_hierarchical_variances_batch_jit,
     compute_subdivision_masks_batch_jit,
+    cppn_query_mapping_of,
     cppn_query_rows,
 )
 
@@ -654,7 +655,7 @@ def compute_single_level_variance(
 # code (emrhyperneat_base) with their own per-device cache.
 
 # Per-device cache for multi-output query functions
-_per_device_multi_output_vmap_cache: Dict[Tuple[int, int], Any] = {}
+_per_device_multi_output_vmap_cache: Dict[Tuple[int, int, Tuple[str, Optional[int]]], Any] = {}
 _per_device_multi_output_cache_lock = threading.Lock()
 
 
@@ -677,7 +678,8 @@ def _create_multi_output_query_fn_for_device(cppn_forward: Any, device_id: int):
 
 def _get_multi_output_query_fn(device_id: int, cppn_forward: Any):
     """Get or create a device-specific multi-output query function."""
-    cache_key = (device_id, id(cppn_forward))
+    # The mapping too: the function is traced under it (_get_device_specific_query_fn)
+    cache_key = (device_id, id(cppn_forward), cppn_query_mapping_of(cppn_forward))
 
     with _per_device_multi_output_cache_lock:
         if cache_key not in _per_device_multi_output_vmap_cache:

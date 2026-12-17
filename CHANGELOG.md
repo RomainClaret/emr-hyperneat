@@ -3,6 +3,68 @@
 Notable changes to the released `emr_hyperneat` package. The version tracks
 `emr_hyperneat/_version.py`.
 
+## 0.4.1
+
+Computed values change in two cases only: a configuration whose CPPN activations name `cos`, `abs`,
+`square` or `cube`, and, on a GPU, a process that uses `cppn_query_mapping` or
+`set_cppn_query_mapping` (Fixed).
+
+### Fixed
+
+- **The CPPN activations `cos`, `abs`, `square` and `cube` compute what they name**
+  (`cppn.activation`). The configuration accepted the four names, and their nodes ran as `sigmoid`;
+  so did the CPPN's output when `cos`, `square` or `cube` was the `default`. A configuration that
+  names one of them evolves other networks than before, and `docs/configuration.md` says how to
+  reproduce an earlier run. Every other configuration keeps its functions and its values. An
+  activation, aggregation or species fitness name without a function now raises where it was
+  replaced by another.
+- **`execution.cppn_query_mapping` belongs to the `EMRHyperNEAT` whose configuration names it.** In
+  0.4.0 it was one setting for the process: making another `EMRHyperNEAT` put it back to `auto`, and
+  configuring another replaced it, so the first one's next queries ran under a mapping its
+  configuration did not name. That cost speed on a CPU, and on a GPU it could change outputs by the
+  few ulp between `vmap` and `per_genome`. `emrhyperneat_base.set_cppn_query_mapping` now sets what
+  `auto` means for the process, and no `EMRHyperNEAT` resets it.
+- **A new mapping reaches every query already compiled.** 0.4.0 compiled the one-output queries
+  again under it; the multi-output ones (per-node functions, LEO and neuromodulation read from CPPN
+  outputs) and a loop compiled under `generation_loop: while_loop` kept the mapping they were
+  compiled under.
+
+### Documentation
+
+- `docs/configuration.md` describes `cppn.activation`: its settings, its defaults and the function
+  behind each name.
+- `docs/configuration.md` documents `execution.cppn_query_mapping`, `execution.cppn_query_map_from`
+  and `EMR_CPPN_QUERY_MAPPING`, which 0.4.0 added, and `docs/architecture.md` says that a query is
+  one batch across the population on a GPU, not on every device.
+- Under `per_genome` a genome saves loop steps, not branches as 0.4.0's entry and comments said:
+  TensorNEAT's forward computes every activation option of a node and selects one, under either
+  mapping.
+- The README and `docs/reproducing-experiments.md` cover 0.3.3 to 0.4.1 where they say which
+  releases give the papers' results.
+
+### Tests and CI
+
+- `tests/test_cppn_activations.py`, in the nightly's shard 2: every name the configuration accepts
+  against its function in NumPy, in a hidden node and at the output of a CPPN, and the refusals.
+- `tests/test_query_mapping.py` checks that another `EMRHyperNEAT`, made or configured, leaves an
+  object's mapping alone, that only `auto` follows the process and the environment, and that a new
+  mapping reaches each kind of compiled query and keeps the earlier one. On a GPU it compares the
+  two mappings as two programs are, no longer bit for bit.
+- On a GPU, `tests/test_recurrent_rule.py` compares two settlings within 1e-4
+  (`GPU_TRAJECTORY_RTOL`) of the compared array's largest finite magnitude; it allowed 1e-4 of each
+  value. The `'drive_once'` rule's recurrent input and the dynamic h->h aggregation are
+  scatter-adds, which a GPU accumulates in an order that can change from run to run, and rounding
+  moves a value by a fraction of the magnitudes it is computed from. So a settled state near zero
+  could differ by more than 1e-4 of itself: on an NVIDIA V100, L40S, A100 and H100 (jax 0.6.1),
+  `test_a_node_rule_settles_as_the_partial_it_replaces` failed in some runs, or in every run tried.
+  The largest difference measured between two such settlings was 4.6e-6 of that magnitude, on the
+  H100. The comparisons on a CPU are unchanged.
+- On a GPU, two more comparisons of `tests/test_substrate_recurrent_neuromodulation.py` take the
+  allowance that file gives a `'drive_once'` settling (`GPU_SCATTER_ATOL`):
+  `test_a_given_neuromodulation_is_held_to_the_loops_rules` and
+  `test_one_genome_alone_is_its_row_in_the_population`. With the connections summed in another
+  order, as a GPU can, the first failed in 16 of 200 orders on a CPU and fails in none now.
+
 ## 0.4.0
 
 No computed value changes on CPUs under the default settings. TensorNEAT moves to a version whose CPPN forward
