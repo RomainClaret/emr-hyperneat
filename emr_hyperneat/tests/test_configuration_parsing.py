@@ -8,6 +8,8 @@ Tests cover:
 - Error handling for invalid configurations
 """
 
+import copy
+
 import numpy as np
 import pytest
 from conftest import (
@@ -2084,3 +2086,233 @@ class TestNeuromodulationSettingValues:
                                                     modulation_mode='gate_only')
         with pytest.raises(ValueError, match='modulation_mode must be one of'):
             EMRHyperNEAT().create_config(config)
+
+
+class TestFlatConfigurationKeepsItsSettings:
+    """The flat form (algorithm_params.emrhyperneat's contents passed alone, or next to an empty
+    algorithm_params.emrhyperneat) builds the engine the nested form builds, also when create_config
+    adds CPPN outputs or inputs, and each island's too. Earlier releases put that addition in a new
+    algorithm_params.emrhyperneat, which the base class then read alone: the settings it reads
+    (max_depth, the population, substrate...) took their defaults, with a warning that the
+    emr_hyperneat block was missing."""
+
+    #: What makes create_config add CPPN outputs (or inputs, under geometry seeding); 'one output'
+    #: adds none.
+    TRIGGERS = {
+        'one output': {},
+        'cppn_output activations': {
+            'dynamic_functions': {'mode': 'cppn_output', 'num_activations': 6}},
+        'cppn_output aggregation': {'aggregation': {'mode': 'cppn_output'}},
+        'LEO': {'leo': {'enabled': True}},
+        'CPPN gate': {'neuromodulation': {'mode': 'static_gating', 'gate_source': 'cppn'}},
+        'receptors from the CPPN': {
+            'neuromodulation': {'mode': 'true_neuromodulation', 'receptor_from_weight': False}},
+        'modulatory neurons from the CPPN': {
+            'neuromodulation': {'mode': 'modulatory_neurons', 'modulatory_source': 'cppn'}},
+        'geometry seeding': {'geometry_seeding': {'enabled': True}},
+        'num_cppn_outputs': {'dynamic_functions': {'mode': 'cppn_output', 'num_cppn_outputs': 3}},
+        'num_cppn_outputs alone': {'dynamic_functions': {'num_cppn_outputs': 2}},
+    }
+
+    @staticmethod
+    def _built(params):
+        """The NEAT configuration create_config builds and the engine's scalar settings, with every
+        UserWarning an error."""
+        import warnings
+        algorithm = EMRHyperNEAT()
+        built = {}
+        build = algorithm.adapter.build_neat_config
+
+        def spy(neat_params):
+            built['neat'] = copy.deepcopy(neat_params)
+            return build(neat_params)
+
+        algorithm.adapter.build_neat_config = spy
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', UserWarning)
+            algorithm.create_config(params)
+        scalars = {key: value for key, value in vars(algorithm).items()
+                   if isinstance(value, (bool, int, float, str, type(None), np.generic))}
+        return built['neat'], scalars
+
+    @pytest.mark.parametrize('trigger', list(TRIGGERS))
+    def test_the_flat_form_builds_the_nested_forms_engine(self, trigger):
+        nested = create_base_config(max_depth=2, population_size=12)
+        block = nested['algorithm_params']['emrhyperneat']
+        block['emr_hyperneat'].update(copy.deepcopy(self.TRIGGERS[trigger]))
+        block['neat_selection'] = {'genome_elitism': 3}
+        neat, scalars = self._built(nested)
+        flat_neat, flat_scalars = self._built(copy.deepcopy(block))
+        assert flat_neat == neat
+        assert flat_scalars == scalars
+        # The configured values, not the defaults (max_depth 1, population 150, elitism 15)
+        assert (scalars['max_depth'], scalars['population_size']) == (2, 12)
+        assert neat['selection']['genome_elitism'] == 3
+
+    def test_an_empty_algorithm_block_leaves_the_top_level_to_both_read_sites(self):
+        """An empty algorithm_params.emrhyperneat is the flat form for the subclass's settings too:
+        they and the base class's come from the top level."""
+        block = create_base_config(max_depth=2)['algorithm_params']['emrhyperneat']
+        block['emr_hyperneat']['dynamic_functions'] = {'mode': 'cppn_output'}
+        algorithm = _silently({'algorithm_params': {'emrhyperneat': {}}, **block})
+        assert algorithm.max_depth == 2
+        assert algorithm.dynamic_functions_mode == 'cppn_output'
+        assert algorithm.num_cppn_outputs == 2
+
+    @pytest.mark.parametrize('given', ['flat', 'empty block', 'None block'])
+    def test_an_island_builds_the_nested_forms_island(self, given):
+        """An island's configuration comes from the block create_config read."""
+        nested = create_base_config(max_depth=2, population_size=12)
+        block = nested['algorithm_params']['emrhyperneat']
+        block['emr_hyperneat'].update(
+            multi_gpu_strategy='ISLAND_MODEL',
+            islands={'count': 2, 'populations': [6, 6], 'migration_interval': 0},
+            dynamic_functions={'mode': 'cppn_output'})
+        block['neat_selection'] = {'genome_elitism': 2}
+        outer = {'flat': {}, 'empty block': {'algorithm_params': {'emrhyperneat': {}}},
+                 'None block': {'algorithm_params': {'emrhyperneat': None}}}[given]
+
+        def island(params):
+            return self._built(_silently(params)._island_engine_config(6))
+
+        neat, scalars = island({**outer, **copy.deepcopy(block)})
+        assert (neat, scalars) == island(nested)
+        assert (scalars['max_depth'], scalars['population_size']) == (2, 6)
+        assert scalars['dynamic_functions_mode'] == 'cppn_output'
+
+
+class TestFunctionCountsAreChecked:
+    """dynamic_functions.num_activations and aggregation.num_aggregations count the leading
+    ACTIVATION_LIST (18) and AGGREGATION_LIST (6) functions a node may take, checked in every mode.
+    Earlier releases accepted any value, and a node whose decoded index had no function took none
+    (0, or the plain sum on two aggregation paths)."""
+
+    @pytest.mark.parametrize('value', [0, -1, 19, 22, True, 4.0, '6'])
+    def test_num_activations_outside_the_list_raises(self, value):
+        config = create_base_config()
+        _emr(config)['dynamic_functions'] = {'mode': 'cppn_output', 'num_activations': value}
+        with pytest.raises(ValueError, match=r'^dynamic_functions\.num_activations must be an '
+                                             r'integer from 1 to 18 '):
+            EMRHyperNEAT().create_config(config)
+
+    @pytest.mark.parametrize('value', [0, -1, 7, 10, True, 4.0, '4'])
+    def test_num_aggregations_outside_the_list_raises(self, value):
+        config = create_base_config()
+        _emr(config)['aggregation'] = {'mode': 'cppn_output', 'num_aggregations': value}
+        with pytest.raises(ValueError, match=r'^aggregation\.num_aggregations must be an integer '
+                                             r'from 1 to 6 '):
+            EMRHyperNEAT().create_config(config)
+
+    @pytest.mark.parametrize('value', [1, 18, np.int64(6)])
+    def test_num_activations_in_the_list(self, value):
+        config = create_base_config()
+        _emr(config)['dynamic_functions'] = {'mode': 'cppn_output', 'num_activations': value}
+        algorithm = _silently(config)
+        assert algorithm.df_num_activations == int(value)
+        assert type(algorithm.df_num_activations) is int
+
+    @pytest.mark.parametrize('value', [1, 6, np.int64(3)])
+    def test_num_aggregations_in_the_list(self, value):
+        config = create_base_config()
+        _emr(config)['aggregation'] = {'mode': 'cppn_output', 'num_aggregations': value}
+        algorithm = _silently(config)
+        assert algorithm.agg_num_aggregations == int(value)
+        assert type(algorithm.agg_num_aggregations) is int
+
+    @pytest.mark.parametrize('block, settings', [
+        ('dynamic_functions', {'num_activations': 0}),
+        ('dynamic_functions', {'mode': 'cppn_output', 'palette': 'full', 'num_activations': 0}),
+        ('dynamic_functions', {'mode': 'global', 'hidden_activation': 'sin',
+                               'num_activations': 20}),
+        ('aggregation', {'num_aggregations': 0}),
+        ('aggregation', {'mode': 'cppn_output', 'palette': ['max'], 'num_aggregations': 9}),
+    ])
+    def test_a_count_is_checked_whatever_the_mode(self, block, settings):
+        """Also where nothing reads it: mode disabled or global, or a palette."""
+        config = create_base_config()
+        _emr(config)[block] = dict(settings)
+        key = 'num_activations' if block == 'dynamic_functions' else 'num_aggregations'
+        with pytest.raises(ValueError, match=f'^{block}.{key} must be an integer'):
+            EMRHyperNEAT().create_config(config)
+
+    @pytest.mark.parametrize('field, value', [('num_activations', 0), ('num_activations', 19),
+                                              ('num_activations', True), ('num_aggregations', 0),
+                                              ('num_aggregations', 7), ('num_aggregations', 2.0)])
+    def test_substrate_config_checks_the_counts(self, field, value):
+        from emr_hyperneat.substrate import SubstrateConfig
+        config = SubstrateConfig(input_coords=((0.0, -1.0),), output_coords=((0.0, 1.0),),
+                                 max_depth=2)
+        assert config._replace(**{field: np.int64(3)}).validate()
+        with pytest.raises(ValueError, match=f'^{field} must be an integer from 1 to '):
+            config._replace(**{field: value}).validate()
+        with pytest.raises(ValueError, match=f'^{field} must be an integer from 1 to '):
+            config._replace(**{field: value}, palette=(4,), aggregation_palette=(2,)).validate()
+
+    def test_an_index_past_the_list_computes_zero(self):
+        """What the check prevents: a node whose index has no function in the list gets 0."""
+        import jax.numpy as jnp
+        from emr_hyperneat.engine.functions import (grouped_activation_forward,
+                                                    grouped_aggregation_forward)
+        activated = grouped_activation_forward(jnp.full((1, 2), 0.7), jnp.array([4, 18]), 19)
+        assert float(activated[0, 0]) == pytest.approx(np.sin(0.7))
+        assert float(activated[0, 1]) == 0.0
+        aggregated = grouped_aggregation_forward(jnp.full((1, 3, 2), 0.5), jnp.array([0, 6]), 7)
+        assert float(aggregated[0, 0]) == pytest.approx(1.5) and float(aggregated[0, 1]) == 0.0
+
+
+class TestChannelsAndPalettesAreChecked:
+    """create_config and SubstrateConfig.validate agree: a CPPN output channel is an output of the
+    CPPN, and a substrate palette holds ACTIVATION_LIST indices. Earlier releases let a negative
+    channel through create_config, where it read an output counted from the end (LEO's too), and
+    SubstrateConfig.validate did not check the activation palette."""
+
+    @pytest.mark.parametrize('settings, indices', [
+        ({'leo': {'enabled': True}}, {'activation': -2}),
+        ({'aggregation': {'mode': 'cppn_output'}}, {'activation': -1}),
+        ({'aggregation': {'mode': 'cppn_output'}}, {'aggregation': -3}),
+        ({'aggregation': {'mode': 'cppn_output'}}, {'activation': True}),
+        ({'aggregation': {'mode': 'cppn_output'}}, {'activation': 1.0}),
+    ])
+    def test_a_channel_outside_the_cppn_raises(self, settings, indices):
+        config = create_base_config()
+        _emr(config).update(copy.deepcopy(settings), dynamic_functions={
+            'mode': 'cppn_output', 'cppn_output_indices': indices})
+        with pytest.raises(ValueError, match=r"is not an output of a 3-output CPPN \(0 to 2\)"):
+            EMRHyperNEAT().create_config(config)
+
+    def test_a_channel_inside_the_cppn(self):
+        config = create_base_config()
+        _emr(config).update(aggregation={'mode': 'cppn_output'}, dynamic_functions={
+            'mode': 'cppn_output', 'cppn_output_indices': {'activation': np.int64(2),
+                                                           'aggregation': 1}})
+        assert _silently(config)._cppn_output_indices == {
+            'weight': 0, 'activation': 2, 'aggregation': 1}
+
+    @pytest.mark.parametrize('palette', [(), (18,), (-1,), (True,), (4.0,), (True, 4),
+                                         np.array([[4]]), np.array([4.0]), np.array([True])])
+    def test_substrate_config_checks_the_palette(self, palette):
+        from emr_hyperneat.substrate import SubstrateConfig
+        config = SubstrateConfig(input_coords=((0.0, -1.0),), output_coords=((0.0, 1.0),),
+                                 max_depth=2)
+        assert config._replace(palette=(0, 17, np.int64(4))).validate()
+        with pytest.raises(ValueError, match=r'^palette must hold ACTIVATION_LIST indices \(0 to '
+                                             r'17\)'):
+            config._replace(palette=palette).validate()
+
+    def test_substrate_config_takes_an_integer_array_as_either_palette(self):
+        """A NumPy or JAX integer array is a palette (`_palette` converts it), as 0.4.0 took one
+        for the activations; 0.3.0 to 0.4.1 refused a JAX array as the aggregation palette."""
+        import jax.numpy as jnp
+        from emr_hyperneat.substrate import SubstrateConfig
+        config = SubstrateConfig(input_coords=((0.0, -1.0),), output_coords=((0.0, 1.0),),
+                                 max_depth=2)
+        for array in (np.array, lambda values: jnp.array(values, dtype=jnp.int32)):
+            assert config._replace(palette=array([4, 11]), aggregation_palette=array([0, 2])
+                                   ).validate()
+            with pytest.raises(ValueError, match=r'^palette must hold ACTIVATION_LIST'):
+                config._replace(palette=array([4, 18])).validate()
+            with pytest.raises(ValueError,
+                               match=r'^aggregation_palette must hold AGGREGATION_LIST'):
+                config._replace(aggregation_palette=array([0, 6])).validate()
+        with pytest.raises(ValueError, match=r'^palette must hold ACTIVATION_LIST'):
+            config._replace(palette=jnp.array([4.0, 11.0])).validate()

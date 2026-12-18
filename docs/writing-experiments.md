@@ -186,10 +186,11 @@ contrast is the subject of one of the papers.
 - **Runs are deterministic on a CPU.** The same `seed` and config produce identical results every
   time. On a GPU, a sum taken with a scatter-add accumulates in no fixed order, so a configuration
   that sums that way does not repeat bit for bit. Dynamic h->h aggregation (`hh_aggregation_mode:
-  dynamic`) sums that way: on an RTX 2080 Ti, two evaluations of one generation put a genome's
-  fitness up to 8.9e-4 apart, which can change which genomes are selected. So does the `drive_once`
-  settling rule at every step, whatever the aggregation: on an NVIDIA L4 one program of the
-  neuromodulated recurrent substrate forward repeated its outputs only within 1.74e-4.
+  dynamic`) sums that way, and multiplies that way for `product`: on an RTX 2080 Ti, two
+  evaluations of one generation put a genome's fitness up to 8.9e-4 apart, which can change which
+  genomes are selected. So does the `drive_once` settling rule at every step, whatever the
+  aggregation: on an NVIDIA L4 one program of the neuromodulated recurrent substrate forward
+  repeated its outputs only within 1.74e-4.
 - **Fitness is in `[0, 1]`** (1.0 = a perfect solution). In a `run_generation` loop, "solved" is
   your own check, `best_fitness >= fitness_threshold`. The loop above decides when to stop. If you
   would rather hand that decision to the algorithm, `run_until_threshold(state, problem,

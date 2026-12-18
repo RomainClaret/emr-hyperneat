@@ -610,9 +610,53 @@ class TestTrueAggregation:
 class TestDynamicHHAggregation:
     """Tests for dynamic H->H aggregation mode.
 
-    Dynamic mode uses segment operations (sum, mean, max, min) per node
+    Dynamic mode uses segment operations (sum, mean, max, min, product, maxabs) per node
     instead of global scatter_add.
     """
+
+    def test_the_scatter_applies_every_function(self):
+        """scatter_aggregate_by_target against a per-node reference over the valid contributions:
+        product (each clipped to [-10, 10]) and maxabs included, which earlier releases summed."""
+        import jax.numpy as jnp
+        import numpy as np
+        from emr_hyperneat.engine.functions import AGGREGATION_LIST, scatter_aggregate_by_target
+        rng = np.random.default_rng(7)
+        n_pos, n_conn = 7, 40
+        targets = rng.integers(0, n_pos - 1, n_conn)  # the last position has no connection
+        valid = rng.random(n_conn) < 0.8
+        contributions = rng.normal(0.0, 4.0, (3, n_conn)).astype(np.float32)
+        contributions[0, :3] = [12.0, -15.0, 11.0]  # past the product's clip
+        contributions = np.where(valid, contributions, 0.0)  # as the settling's weights make them
+
+        def reference(name, row):
+            out = np.zeros(n_pos)
+            for node in range(n_pos):
+                values = row[(targets == node) & valid]
+                if values.size:
+                    out[node] = {'sum': values.sum(), 'mean': values.mean(), 'max': values.max(),
+                                 'min': values.min(),
+                                 'product': np.prod(np.clip(values, -10, 10)),
+                                 'maxabs': values[np.argmax(np.abs(values))]}[name]
+            return out
+
+        def scatter(indices):
+            return np.asarray(scatter_aggregate_by_target(
+                jnp.asarray(contributions), jnp.asarray(targets), n_pos,
+                jnp.asarray(indices, jnp.int32), jnp.asarray(valid), len(AGGREGATION_LIST)))
+
+        for index, name in enumerate(AGGREGATION_LIST):
+            want = np.stack([reference(name, row) for row in contributions])
+            np.testing.assert_allclose(scatter(np.full(n_pos, index)), want, rtol=1e-5,
+                                       atol=1e-5, err_msg=name)
+        mixed = np.arange(n_pos) % len(AGGREGATION_LIST)
+        want = np.stack([[reference(AGGREGATION_LIST[mixed[node]], row)[node]
+                          for node in range(n_pos)] for row in contributions])
+        np.testing.assert_allclose(scatter(mixed), want, rtol=1e-5, atol=1e-5)
+        # Maxabs keeps a of a and -a; a node with only an invalid contribution gets 0
+        tie = scatter_aggregate_by_target(
+            jnp.array([[-2.0, 2.0, 0.0]]), jnp.array([0, 0, 1]), 3, jnp.full((3,), 5, jnp.int32),
+            jnp.array([True, True, False]), len(AGGREGATION_LIST))
+        assert np.asarray(tie).tolist() == [[2.0, 0.0, 0.0]]
 
     def test_dynamic_hh_aggregation_mode(self, algorithm, xor_problem):
         """Verify dynamic H->H aggregation mode works."""

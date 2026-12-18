@@ -169,8 +169,10 @@ def parity(request):
     """Run every case on `request.param` forced CPU devices; return (devices, results by label)."""
     tests = os.path.dirname(os.path.abspath(__file__))
     script = PARITY_SCRIPT.format(tests=tests, devices=request.param)
+    # Only a hang should reach the limit: about three times a usual run on four logical CPUs. A busy
+    # machine can take more than 1,800 s.
     result = subprocess.run(PYTHON + ['-c', script], env=_host_devices_env(request.param),
-                            capture_output=True, text=True, timeout=1800, cwd=tests)
+                            capture_output=True, text=True, timeout=3600, cwd=tests)
     assert result.returncode == 0, result.stderr[-4000:]
     line = [row for row in result.stdout.splitlines() if row.startswith('PARITY ')][-1]
     return request.param, json.loads(line[len('PARITY '):])
@@ -468,8 +470,9 @@ def split_parity(request):
     """Run SPLIT_SCRIPT on `request.param` forced CPU devices; return (devices, results)."""
     tests = os.path.dirname(os.path.abspath(__file__))
     script = SPLIT_SCRIPT.format(tests=tests, devices=request.param)
+    # Only a hang should reach the limit, as in `parity`.
     result = subprocess.run(PYTHON + ['-c', script], env=_host_devices_env(request.param),
-                            capture_output=True, text=True, timeout=3600, cwd=tests)
+                            capture_output=True, text=True, timeout=7200, cwd=tests)
     assert result.returncode == 0, result.stderr[-4000:]
     line = [row for row in result.stdout.splitlines() if row.startswith('SPLIT ')][-1]
     return request.param, json.loads(line[len('SPLIT '):])

@@ -396,6 +396,38 @@ NUM_ACTIVATIONS = len(ACTIVATION_LIST)
 _SOFTPLUS_INDEX = ACTIVATION_LIST.index('softplus')
 
 
+def check_function_count(value: Any, names: Sequence[str], list_name: str, where: str) -> int:
+    """``value`` as the number of leading ``names`` a node may take: 1 to ``len(names)``.
+
+    dynamic_functions.num_activations counts ACTIVATION_LIST's functions and
+    aggregation.num_aggregations AGGREGATION_LIST's. A node's channel decodes to an index below the
+    number, and each function is applied where its own index is, so a node whose index has no
+    function in the list gets none: its activation gives 0, and its aggregation 0, or the plain sum
+    on the paths that start from the sum (the approximate input aggregation and the hidden-to-hidden
+    scatter). Past the list's length the nodes that decode beyond its last index have none; at 0
+    every node has none, as at a negative number in the decoded modes, while the random modes then
+    draw index 0 for every node (``randint`` returns its minimum when its range is empty) and apply
+    the list's first function.
+
+    Args:
+        value: The configured number.
+        names: ACTIVATION_LIST or AGGREGATION_LIST.
+        list_name: The list's name, for the error message.
+        where: The setting, for the error message.
+
+    Returns:
+        The number as an int.
+
+    Raises:
+        ValueError: ``value`` is not an integer from 1 to ``len(names)`` (a bool is not one).
+    """
+    if (isinstance(value, bool) or not isinstance(value, (int, np.integer))
+            or not 1 <= int(value) <= len(names)):
+        raise ValueError(f"{where} must be an integer from 1 to {len(names)} (the leading "
+                         f"{list_name} functions a node may take), got {value!r}")
+    return int(value)
+
+
 def _guarded_softplus(x: jnp.ndarray) -> jnp.ndarray:
     """softplus with its float32 overflow guarded: ``e = exp(x)``, then ``x`` where ``e`` is inf
     and ``log1p(e)`` elsewhere (opt-in: dynamic_functions.guarded_softplus and
@@ -1114,8 +1146,12 @@ def scatter_aggregate_by_target(
         - 1: mean (sum / count)
         - 2: max
         - 3: min
-        - 4: product (approximated as sum for now)
-        - 5: maxabs (max of absolute values)
+        - 4: product, of the valid contributions each clipped to [-10, 10] as the input side
+          clips them
+        - 5: maxabs, the valid contribution of largest magnitude (of ``a`` and ``-a``, ``a``; the
+          input side keeps the first in input order)
+        A node without a valid contribution gets 0 from each. Earlier releases summed for product
+        and maxabs.
     """
     # Pre-compute aggregation results for all types
     # Sum is always computed as base
@@ -1146,8 +1182,17 @@ def scatter_aggregate_by_target(
         min_mask = (hh_agg_indices == 3)
         result = jnp.where(min_mask[None, :], min_result, result)
 
-    # Note: product (4) and maxabs (5) fall back to sum
-    # These are harder to implement efficiently with segment operations
-    # and are rarely used in practice
+    if num_aggregations > 4:
+        # Product: invalid contributions multiply by 1, and a node without a valid one gets 0
+        clipped = jnp.where(valid_mask[None, :], jnp.clip(contributions, -10, 10), 1.0)
+        product_result = jnp.ones_like(sum_result).at[:, target_indices].multiply(clipped)
+        product_result = jnp.where(counts[None, :] > 0, product_result, 0.0)
+        result = jnp.where((hh_agg_indices == 4)[None, :], product_result, result)
+
+    if num_aggregations > 5:
+        # Maxabs: the max or the min, whichever has the larger magnitude (the max on a tie)
+        maxabs_result = jnp.where(jnp.abs(max_result) >= jnp.abs(min_result), max_result,
+                                  min_result)
+        result = jnp.where((hh_agg_indices == 5)[None, :], maxabs_result, result)
 
     return result

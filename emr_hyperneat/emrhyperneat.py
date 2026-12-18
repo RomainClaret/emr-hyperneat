@@ -193,6 +193,7 @@ from emr_hyperneat.emrhyperneat_base import (
     batch_query_population_positions,
     cppn_query_rows,
     _get_device_specific_query_fn,
+    algorithm_block,
     refuse_file_configuration,
     safe_matmul,
 )
@@ -328,6 +329,7 @@ from emr_hyperneat.engine.functions import (
     activation_function,
     activation_interpretation_signal,
     aggregation_from_weight_interpretation,
+    check_function_count,
     compute_aggregation_correction_factors,
     continuous_to_index,
     continuous_to_palette_index,
@@ -571,7 +573,8 @@ class EMRHyperNEAT(AliasesMixin, PaletteMixin, ModesMixin, ChampionMixin, Routes
     - Neuromodulation applied to both Input->Hidden and H->H iterations
 
     Dynamic Functions Configuration (a key EMR does not read raises, in these blocks and at the top
-    of emr_hyperneat, as does an unknown mode, function name or palette entry):
+    of emr_hyperneat, as does an unknown mode, function name or palette entry, or a function count
+    outside its list):
         dynamic_functions:
           mode: 'disabled'           # disabled, global, cppn_output, weight_interpretation,
                                      # random_fixed, random_generation, modular
@@ -580,7 +583,7 @@ class EMRHyperNEAT(AliasesMixin, PaletteMixin, ModesMixin, ChampionMixin, Routes
                                         # raises where the evaluation is plain (no per-node
                                         # function, aggregation or neuromodulation) or multi-task,
                                         # which apply a sigmoid
-          num_activations: 4         # without a palette, ACTIVATION_LIST[:num_activations]
+          num_activations: 4         # 1 to 18; without a palette, ACTIVATION_LIST[:num_activations]
           random_scope: 'genome'     # random modes: genome (per slot, per run) or shared (0.1.0's
                                      # draw: one assignment for every genome and run); random_seed
                                      # fixes it
@@ -625,7 +628,8 @@ class EMRHyperNEAT(AliasesMixin, PaletteMixin, ModesMixin, ChampionMixin, Routes
           global_function: 'sum'     # sum, mean, max, min, product, maxabs
           interpretation: 'magnitude_bio'  # weight_interpretation: magnitude_bio, variance,
                                            # sign_uniformity, fan_in
-          num_aggregations: 4
+          num_aggregations: 4        # 1 to 6; without a palette,
+                                     # AGGREGATION_LIST[:num_aggregations]
           use_true_aggregation: true
           hh_aggregation_mode: 'sum'  # sum or dynamic
 
@@ -1287,7 +1291,7 @@ class EMRHyperNEAT(AliasesMixin, PaletteMixin, ModesMixin, ChampionMixin, Routes
         # A compiled generation loop read the previous configuration
         self._generation_loop_cache = {}
         # Parse extended configuration BEFORE calling parent
-        algo_params = params.get('algorithm_params', {}).get('emrhyperneat', params)
+        algo_params = algorithm_block(params)
         emr_block = algo_params.get('emr_hyperneat', {})
         # A missing block is warned about once, in the base create_config that
         # `super()` reaches below; warning here too would double it.
@@ -1345,17 +1349,12 @@ class EMRHyperNEAT(AliasesMixin, PaletteMixin, ModesMixin, ChampionMixin, Routes
         if needs_deepcopy:
             params = copy.deepcopy(params)
 
-            # Create the missing levels of the cppn.genome path
-            if 'algorithm_params' not in params:
-                params['algorithm_params'] = {}
-            if 'emrhyperneat' not in params['algorithm_params']:
-                params['algorithm_params']['emrhyperneat'] = {}
-            if 'cppn' not in params['algorithm_params']['emrhyperneat']:
-                params['algorithm_params']['emrhyperneat']['cppn'] = {}
-            if 'genome' not in params['algorithm_params']['emrhyperneat']['cppn']:
-                params['algorithm_params']['emrhyperneat']['cppn']['genome'] = {}
-
-            cppn_genome = params['algorithm_params']['emrhyperneat']['cppn']['genome']
+            # The CPPN genome settings go in the block the base class reads its settings from:
+            # algorithm_params.emrhyperneat, or the top level of a flat configuration. Earlier
+            # releases created algorithm_params.emrhyperneat for a flat configuration, and the base
+            # class then read that block alone, so the settings it reads (max_depth, the population,
+            # substrate...) took their defaults.
+            cppn_genome = algorithm_block(params).setdefault('cppn', {}).setdefault('genome', {})
 
             if geo_seeding_enabled:
                 # Geometry seeding requires 7 CPPN inputs: [x1, y1, x2, y2, delta_x, delta_y, bias]
@@ -1583,7 +1582,8 @@ class EMRHyperNEAT(AliasesMixin, PaletteMixin, ModesMixin, ChampionMixin, Routes
 
         Args:
             emr_block: The emr_hyperneat block.
-            algo_params: algorithm_params.emrhyperneat.
+            algo_params: algorithm_params.emrhyperneat, or the configuration itself in the flat
+                form (`algorithm_block`).
             recurrence_section: The recurrence block.
 
         Raises:

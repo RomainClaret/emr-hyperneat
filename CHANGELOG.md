@@ -3,6 +3,107 @@
 Notable changes to the released `emr_hyperneat` package. The version tracks
 `emr_hyperneat/_version.py`.
 
+## 0.4.2
+
+Computed values change in three cases only: a flat configuration whose settings add CPPN outputs or
+inputs; a configuration whose settings sit next to an empty `algorithm_params.emrhyperneat`; and a
+recurrent one whose nodes take `product` or `maxabs` under `hh_aggregation_mode: dynamic` (Fixed). A
+function count outside its list, a CPPN output channel that is negative or not an integer and a
+substrate palette entry outside `ACTIVATION_LIST` now raise.
+
+### Fixed
+
+- **A flat configuration keeps its settings when they add CPPN outputs or inputs.** Passed without
+  `algorithm_params.emrhyperneat` (the flat form), a configuration whose settings add CPPN outputs
+  (per-node activations or aggregation from the CPPN, LEO, a CPPN gate, receptors or modulatory
+  neurons from the CPPN, an explicit `num_cppn_outputs`) or inputs (geometry seeding) lost the
+  settings the base class reads: `create_config` put the CPPN's genome settings in a new
+  `algorithm_params.emrhyperneat`, and the base class read that block alone, so `max_depth` and the
+  other substrate discovery settings, `fitness_mode`, the population and `neat`, the `neat_*`
+  blocks, `substrate`, `swarm` and `cppn` took their defaults, with a warning that the
+  `emr_hyperneat` block was missing. The features the subclass reads (per-node functions,
+  aggregation, recurrence, neuromodulation, LEO, the execution mode) still applied. Every release
+  had it. These settings now come from the configuration's top level, as they did when nothing was
+  added. The nested form, which every paper's script uses, is unchanged.
+- **An empty `algorithm_params.emrhyperneat` is the flat form for every setting.** Next to settings
+  at the top level, the base class read the top level and the subclass read the empty block, so the
+  subclass's features (per-node functions, aggregation, recurrence, neuromodulation, LEO, the
+  execution mode, the strategy and its islands, `weight_threshold`) took their defaults without a
+  warning, whatever the CPPN. Every release had it. Both now read the top level, as does each island
+  of `ISLAND_MODEL`. `None` there, which raised, counts as empty.
+- **`dynamic_functions.num_activations` and `aggregation.num_aggregations` count functions that
+  exist**: an integer from 1 to 18 (`ACTIVATION_LIST`) and from 1 to 6 (`AGGREGATION_LIST`),
+  checked in every mode and with a palette too, in `create_config` and in
+  `SubstrateConfig.validate`, so a placeholder such as 0 where the mode reads no count raises now.
+  Any value was accepted, and a node whose decoded index had no function took none: its own
+  activation gave 0, and its aggregation 0, or the plain sum with
+  `aggregation.use_true_aggregation: false` and on the hidden-to-hidden side of
+  `hh_aggregation_mode: dynamic`. Above the list's length that was the nodes that decoded past its
+  end, and at 0 every node, as at a negative count in the decoded modes; in the random modes a
+  negative count gave every node the list's first function (`tanh`, `sum`). No paper's script sets
+  `num_activations`, so it keeps its default, 4; nine set `num_aggregations` to 6.
+- **A CPPN output channel is an output of the CPPN, and a substrate palette holds `ACTIVATION_LIST`
+  indices.** `create_config` checked only that a `cppn_output_indices` channel was below
+  `num_cppn_outputs`, so a negative one passed and read an output counted from the end, LEO's
+  included, where `SubstrateConfig.validate` refused it. `SubstrateConfig.validate` did not check
+  `palette`: an empty palette or an entry past the list failed later, and a negative entry wrapped
+  to another function. Both raise now, as the generation loop's palette check does. Every release
+  had them, the substrate API since its first, 0.2.0. A NumPy or JAX integer array passes as either
+  palette; 0.3.0 to 0.4.1 refused a JAX array as the aggregation palette.
+- **`hh_aggregation_mode: dynamic` applies `product` and `maxabs` on the hidden-to-hidden side.** A
+  node whose aggregation is `product` or `maxabs` summed its hidden-to-hidden inputs, while its
+  input side applied the function. Every release had it. `product` now multiplies the node's
+  contributions, each clipped to [-10, 10] as on the input side, and `maxabs` keeps the one of
+  largest magnitude (of `a` and `-a`, `a`; the input side keeps the first in input order). No
+  paper's configuration sets `hh_aggregation_mode`.
+- **`scripts/fetch_results.py` tries a request again while Zenodo is busy.** Zenodo answers some
+  requests with HTTP 429 (Too Many Requests), 500, 502, 503 or 504, and such answers often pass
+  within seconds. The script stopped at the first one: with a message to retry when it came while
+  reading the record, and with a traceback when it came while downloading the archive. It now
+  tries each request again after 2, 4, 8 and 16 s and gives each request a 60 s timeout, where
+  none had one. A download that still fails, ends before its length or breaks mid-transfer stops
+  with the record's message, which says how to fetch the archive by hand. The archive is written
+  to a `.part` file, renamed once complete, so a failed download leaves no partial archive and
+  keeps one that an earlier `--keep` run left.
+
+### Documentation
+
+- `docs/configuration.md` describes the flat form and the range of `num_activations` and
+  `num_aggregations`.
+- `docs/configuration.md` says what `hh_aggregation_mode: dynamic` applies on the hidden-to-hidden
+  side, and `docs/writing-experiments.md` that its `product` multiplies in no fixed order on a GPU.
+- `docs/reproducing-experiments.md` says when `scripts/fetch_results.py` tries a request again.
+- `docs/testing.md` and the `network` marker say when the live Zenodo tests skip.
+- The README names the per-node paper's runners that give 0.1.0's results from 0.2.0 on (E1, E2,
+  E7, E8 and E9, which ran EMR on 0.1.0; E3, E4 and E5 ran the prototype engine there), and
+  `docs/reproducing-experiments.md` covers 0.4.2 where it says which releases give the papers'
+  results.
+
+### Tests and CI
+
+- `tests/test_configuration_parsing.py` builds the engine from the flat and the nested form for
+  each setting that adds CPPN outputs or inputs, and an island's engine from the flat form, from an
+  empty and a `None` `algorithm_params.emrhyperneat` and from the nested form, and compares the NEAT
+  configuration and every scalar setting; and it checks both function counts in `create_config` and
+  in `SubstrateConfig.validate`.
+- `tests/test_configuration_parsing.py` checks the CPPN output channels in `create_config` and the
+  activation palette in `SubstrateConfig.validate`.
+- `tests/test_dynamic_aggregation.py` compares the hidden-to-hidden scatter with a per-node
+  reference for all six functions.
+- The subprocesses that run the cases of `tests/test_multi_device_parity.py`,
+  `tests/test_islands.py` and `tests/test_device_split.py` on 2, 3 and 4 forced CPU devices may take
+  3,600 s (`parity`, `placement_run`) and 7,200 s (`split_parity`, `split_run`), where they had
+  1,800 s and 3,600 s. A busy machine took `parity` and `placement_run` past the old limits, so
+  their cases errored, and took `split_run` to 3,405 s of its 3,600 s; only a hang should reach the
+  new ones.
+- `tests/test_data_release.py` checks that the fetcher tries an HTTP 429, 500, 502, 503 or 504
+  answer again after the waits above and raises another error at once, that a download writes the
+  archive after such an answer and refuses a transfer shorter than its length, and that a download
+  that fails (no answer, a short transfer, a broken chunk, a TLS error) stops with the advice,
+  leaves no partial file and keeps an earlier archive. Its live tests read Zenodo through the same
+  retries, and skip only when Zenodo cannot be reached or still answers one of those codes; another
+  answer, such as a record moved or removed (404), fails them, where any error made them skip.
+
 ## 0.4.1
 
 Computed values change in two cases only: a configuration whose CPPN activations name `cos`, `abs`,

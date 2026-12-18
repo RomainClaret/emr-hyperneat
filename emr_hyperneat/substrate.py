@@ -132,6 +132,7 @@ from emr_hyperneat.emrhyperneat_base import (
     cppn_query_rows,
     get_hierarchical_grid,
 )
+from emr_hyperneat.engine.functions import ACTIVATION_LIST, check_function_count
 
 __all__ = [
     "ACTIVATION_MODES",
@@ -262,14 +263,16 @@ class SubstrateConfig(NamedTuple):
         num_cppn_outputs: The CPPN's output count. Channel 0 is always the weight.
         activation_mode: ``'disabled'``, ``'global'`` or ``'cppn_output'``.
         activation_channel: CPPN output carrying the activation choice.
-        num_activations: Leading ACTIVATION_LIST entries available without a palette.
+        num_activations: Leading ACTIVATION_LIST entries available without a palette, 1 to 18
+            (`validate` raises on another value, with a palette too).
         palette: ACTIVATION_LIST indices available, or None.
         hidden_activation: Hidden function when activations are not per node; this is
             the function the generation loop actually applies, not the configured name.
         output_activation: Output function, likewise the effective one.
         aggregation_mode: ``'disabled'``, ``'global'`` or ``'cppn_output'``.
         aggregation_channel: CPPN output carrying the aggregation choice.
-        num_aggregations: Leading AGGREGATION_LIST entries available.
+        num_aggregations: Leading AGGREGATION_LIST entries available without an aggregation
+            palette, 1 to 6 (`validate` raises on another value, with a palette too).
         global_aggregation: Aggregation function in ``'global'`` mode.
         true_aggregation: Exact per-node aggregation, or the matmul approximation.
         hidden_to_hidden: The substrate has hidden-to-hidden connections (False: feed-forward,
@@ -386,6 +389,10 @@ class SubstrateConfig(NamedTuple):
         for name in (self.hidden_activation, self.output_activation):
             if name not in ACTIVATION_FUNCTIONS:
                 raise ValueError(f"unknown activation {name!r}")
+        check_function_count(self.num_activations, ACTIVATION_LIST, "ACTIVATION_LIST",
+                             "num_activations")
+        check_function_count(self.num_aggregations, AGGREGATION_LIST, "AGGREGATION_LIST",
+                             "num_aggregations")
         _guarded(self)
         if self.global_aggregation not in AGGREGATION_FUNCTIONS:
             raise ValueError(f"unknown aggregation {self.global_aggregation!r}")
@@ -427,12 +434,13 @@ class SubstrateConfig(NamedTuple):
                                       self.max_sparse_conns_ceiling)
             if self.activate_time is not None:
                 _explicit_activate_time("activate_time", self.activate_time)
+        # As the generation loop's palettes are checked: an empty palette or an entry outside the
+        # list failed later, and a negative entry wrapped to another function
+        if self.palette is not None:
+            _check_palette("palette", self.palette, ACTIVATION_LIST, "ACTIVATION_LIST")
         if self.aggregation_palette is not None:
-            entries = tuple(self.aggregation_palette)
-            if not entries or any(isinstance(i, bool) or not isinstance(i, (int, np.integer))
-                                  or not 0 <= int(i) < len(AGGREGATION_LIST) for i in entries):
-                raise ValueError(f"aggregation_palette must hold AGGREGATION_LIST indices (0 to "
-                                 f"{len(AGGREGATION_LIST) - 1}), got {self.aggregation_palette!r}")
+            _check_palette("aggregation_palette", self.aggregation_palette, AGGREGATION_LIST,
+                           "AGGREGATION_LIST")
         nm = self.neuromodulation
         if nm is not None:
             if not 2 <= int(nm.num_nt_types) <= 6:
@@ -456,6 +464,31 @@ class SubstrateConfig(NamedTuple):
             # an explicit inversion under 'anti' and turns an unset one off), and a caller's
             # SubstrateNeuromodulation replaces the configured settings at forward time
         return self
+
+
+def _check_palette(field: str, palette: Any, names: Sequence[str], list_name: str) -> None:
+    """Raise unless ``palette`` holds indices of ``names``.
+
+    A palette is a non-empty one-dimensional sequence or integer array (NumPy or JAX, as `_palette`
+    converts) of indices from 0 to ``len(names) - 1``; a bool is not an index, in an array or in a
+    sequence.
+
+    Args:
+        field: The SubstrateConfig field, for the error message.
+        palette: The configured palette.
+        names: ACTIVATION_LIST or AGGREGATION_LIST.
+        list_name: The list's name, for the error message.
+
+    Raises:
+        ValueError: ``palette`` holds no index of ``names``, or something else.
+    """
+    entries = np.asarray(palette)
+    has_bool = isinstance(palette, (list, tuple)) and any(
+        isinstance(entry, (bool, np.bool_)) for entry in palette)
+    if (has_bool or entries.ndim != 1 or entries.size == 0 or entries.dtype.kind not in 'iu'
+            or not bool(((entries >= 0) & (entries < len(names))).all())):
+        raise ValueError(f"{field} must hold {list_name} indices (0 to {len(names) - 1}), "
+                         f"got {palette!r}")
 
 
 def _guarded(config: SubstrateConfig) -> bool:

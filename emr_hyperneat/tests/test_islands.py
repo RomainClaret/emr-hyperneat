@@ -440,12 +440,14 @@ print('PLACEMENT', json.dumps(found))
 @pytest.fixture(scope='module', params=[2, 3, 4], ids=['2_devices', '3_devices', '4_devices'])
 def placement_run(request):
     tests = os.path.dirname(os.path.abspath(__file__))
+    # Only a hang should reach the limit: about three times a usual run on four logical CPUs. A busy
+    # machine can take more than 1,800 s.
     result = subprocess.run(
         PYTHON + ['-c', PLACEMENT_SCRIPT.format(tests=tests, devices=request.param)],
         env=_host_devices_env(request.param),
         capture_output=True,
         text=True,
-        timeout=1800,
+        timeout=3600,
         cwd=tests,
     )
     assert result.returncode == 0, result.stderr[-4000:]

@@ -152,11 +152,11 @@ python scripts/replicate.py run emr-dynamic-functions -- python scripts/runners/
 ```
 
 `--release <version>` picks another release, and `--release current` this checkout. On a CPU, the
-releases from 0.2.0 on give the per-node paper's runners the same results as 0.1.0; the
-neuromodulation paper's runner departs from 0.1.0's default EMR backend, since they apply its
-species settings (the paper's numbers come from the prototype engine, which release 0.1.0 ships and
-they do not). The tables and figures regenerate from the data release with any release. Details, and
-the plain-git route:
+releases from 0.2.0 on give the per-node paper's runners that ran EMR on 0.1.0 (E1, E2, E7, E8 and
+E9) the same results as 0.1.0; the neuromodulation paper's runner departs from 0.1.0's default EMR
+backend, since they apply its species settings (the paper's numbers come from the prototype
+engine, which release 0.1.0 ships and they do not). The tables and figures regenerate from the data
+release with any release. Details, and the plain-git route:
 [docs/reproducing-experiments.md](docs/reproducing-experiments.md#choosing-a-release).
 
 The repository ships **code only**; result data is a separate Zenodo release fetched with `python

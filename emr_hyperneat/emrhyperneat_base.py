@@ -1670,6 +1670,24 @@ def refuse_file_configuration(params: Dict[str, Any]) -> None:
             "algorithm_params.emrhyperneat.emr_hyperneat.recurrence.preset")
 
 
+def algorithm_block(params: Dict[str, Any]) -> Dict[str, Any]:
+    """The block ``create_config`` reads every setting from.
+
+    That is algorithm_params.emrhyperneat, or the configuration itself when that block is absent,
+    empty or None (the flat form). Every read site resolves it here, so the subclass's settings,
+    the CPPN genome settings it adds, the base class's settings and each island's configuration
+    come from the same block.
+
+    Args:
+        params: The configuration passed to ``create_config``.
+
+    Returns:
+        algorithm_params.emrhyperneat, or ``params`` itself.
+    """
+    block = params.get('algorithm_params', {}).get('emrhyperneat', {})
+    return block if block else params
+
+
 # Integration - EMRHyperNEATChunking Class
 
 class EMRHyperNEATChunking(BaseAlgorithm):
@@ -1745,9 +1763,7 @@ class EMRHyperNEATChunking(BaseAlgorithm):
 
         self._config_metadata = hierarchical_config
 
-        algo_params = hierarchical_config.get('algorithm_params', {}).get('emrhyperneat', {})
-        if not algo_params:
-            algo_params = hierarchical_config
+        algo_params = algorithm_block(hierarchical_config)
 
         emr_block = algo_params.get('emr_hyperneat', {})
         algorithm_params = hierarchical_config.get('algorithm_params', {})

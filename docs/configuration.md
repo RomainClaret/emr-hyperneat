@@ -12,6 +12,16 @@ config = {"algorithm_params": {"emrhyperneat": {
 }}}
 ```
 
+The block under `algorithm_params.emrhyperneat` can also be passed alone (the flat form), or next
+to an empty `algorithm_params.emrhyperneat`, and `create_config` then reads every setting from the
+top level. Earlier releases read such a configuration in part only. When its settings added CPPN
+outputs or inputs (per-node functions or aggregation from the CPPN, LEO, a CPPN gate, receptors or
+modulatory neurons from the CPPN, `num_cppn_outputs`, geometry seeding), the settings the base class
+reads (`max_depth` and the other discovery settings, the population, `neat`, `substrate`...) took
+their defaults, with a warning that the `emr_hyperneat` block was missing. Next to an empty
+`algorithm_params.emrhyperneat`, the subclass's features (per-node functions, recurrence,
+neuromodulation, the execution mode...) took theirs, without a warning.
+
 You can omit almost everything and rely on defaults. The tables below list both the parser's
 **Default** (what you get when the key is absent) and the **Recommended** value (what the papers
 use). Where they differ, set the key explicitly.
@@ -95,7 +105,7 @@ monotonic functions in none (recurrence changes this).
 |---|---|
 | `disabled` | Fixed `tanh` hidden / `sigmoid` output (the baseline). |
 | `global` | All hidden nodes use one activation: set `"hidden_activation": "sin"` (or any name below). |
-| `cppn_output` | The CPPN emits a per-node activation index from a palette: it becomes a multi-output network, one channel for the weight and one for the index. Set `num_activations` (e.g. 4 or 6) or a `palette` (below). |
+| `cppn_output` | The CPPN emits a per-node activation index from a palette: it becomes a multi-output network, one channel for the weight and one for the index. Set `num_activations` (e.g. 4 or 6), the number of leading `ACTIVATION_LIST` functions a node may take, 1 to 18 (another value raises, in every mode and with a palette too; earlier releases accepted it, and a node whose index fell past the list took no function: its activation gave 0), or a `palette` (below). |
 | `weight_interpretation` | Per-node activation derived from the incoming weights (`interpretation`: `magnitude_bio`, the default, from their mean magnitude; `sign`; `variance`; and the prototype's `magnitude` (`magnitude_bio` inverted), `combined` (magnitude, variance and the sign ratio together), `hierarchical_sparsity`, `sparsity_threshold` and `stp_inspired`, which select the activation as `magnitude_bio` does and add a sparsity or a weight scaling at evaluation (below); another name raises; 0.1.0 ran every other name, the prototype's five included, as `magnitude_bio`), from `num_activations` or a `palette`. **Changed in 0.2.0:** with a palette, every node computes a palette function; 0.1.0 left the decoded position unmapped, so a node whose position was not itself a palette member output 0. |
 | `modular` | The prototype's three orthogonal layers, set in the `modular` block: `activation_method` (`magnitude_bio`, the default, `magnitude`, `sign`, `variance`, or `none` for `tanh` everywhere), `sparsity_method` (`none`, the default, `hierarchical`, `threshold` or `wta`; feed-forward evaluation only) and `scaling_method` (`none`, the default, or `stp_inspired`). 0.1.0 parsed the mode, warned that it was not implemented and evaluated fixed `tanh`. |
 | `random_fixed` / `random_generation` | Random per-node activation, fixed at init / re-rolled each generation (controls/baselines). `random_fixed` keeps a function per population slot and grid position, also when hidden-to-hidden connections narrow the evaluation to each generation's active positions (0.1.0 failed there once the active count changed). `random_scope: genome` (the default) draws each population slot from the run's key, or from `random_seed` when set; `random_scope: shared` is 0.1.0's draw, one assignment for every genome and every run, kept to reproduce such runs. The aggregation block's random modes take the same `random_scope`, and its `random_fixed` keeps a function per slot and position in the same way. |
@@ -671,8 +681,13 @@ function for every node:
 
 Per node, from the CPPN, is `"mode": "cppn_output"` (below); `weight_interpretation` derives it from
 the incoming weights; `modular` takes `dynamic_functions.modular.aggregation_method` (`none`, the
-default, for `sum`, or one of the four interpretations). `aggregation.palette` (indices or names of
-`AGGREGATION_LIST`), or `agg_palette` set on the algorithm object, restricts the per-node modes to its
+default, for `sum`, or one of the four interpretations). Without a palette the per-node modes choose
+among the first `num_aggregations` functions (default 4, 1 to 6; another value raises, in every
+mode and with a palette too; earlier releases accepted it, and a node whose index fell past the list
+aggregated to 0, or to the plain sum with `use_true_aggregation: false` and on the hidden-to-hidden
+side of `hh_aggregation_mode: dynamic`).
+`aggregation.palette` (indices or names of `AGGREGATION_LIST`), or `agg_palette` set on the
+algorithm object, restricts the per-node modes to its
 functions as the activation palette does: the decode picks a palette position and maps it to the
 function's index, and evaluation covers the whole list. A palette entry outside the list raises,
 checked every generation, since a runner may set `agg_palette` between generations. 0.1.0 read
@@ -684,7 +699,10 @@ accepted with no effect, so a `global` configuration that used it ran `sum`, whi
 version of this page described global aggregation as having no standalone effect. Aggregation now
 applies on the recurrent path too, and with `weight_interpretation` its hidden-to-hidden side
 follows the configured interpretation (0.1.0 ran `magnitude_bio` there for `sign_uniformity` and
-`fan_in`).
+`fan_in`). Under `hh_aggregation_mode: dynamic` each hidden node aggregates its hidden-to-hidden
+inputs with its own function, all six included: `product` multiplies them, each clipped to [-10, 10]
+as on the input side, and `maxabs` keeps the one of largest magnitude (`a` of `a` and `-a`). Earlier
+releases summed them for `product` and `maxabs`.
 
 With `"aggregation": {"mode": "cppn_output"}` the CPPN gets a dedicated output for the
 aggregation choice, read at each hidden node's self-connection. **Changed in 0.2.0:** when

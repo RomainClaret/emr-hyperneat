@@ -220,7 +220,7 @@ Select or deselect groups of tests with `-m`:
 | `paper` | The paper-validation tests re-run a paper's simplest experiment and assert its headline finding (see below). |
 | `multi_gpu` | Need GPU devices and skip without them: all 26 need at least two (one of them four). **Deselected on GitHub** (its runners have no GPU); run locally with `-m multi_gpu`, see below. |
 | `cuda` | Need one GPU with less memory than the configuration asks for. `test_depth_offload_gpu.py` is the only user: it sizes its depth from the device, so it is correct on an 11 GB card and an 80 GB one, and skips when no GPU is present. Also marked `slow`, so CI's `not slow` filter already excludes it; run it with `-m cuda`. |
-| `network` | Hit live Zenodo to check the data-release fetch (`scripts/fetch_results.py`). Auto-skip when offline; run explicitly with `pytest emr_hyperneat/tests/test_data_release.py -m network`. |
+| `network` | Hit live Zenodo to check the data-release fetch (`scripts/fetch_results.py`). Skip when Zenodo cannot be reached (offline, a timeout, a broken transfer) or still answers HTTP 429, 500, 502, 503 or 504 once the fetcher's retries are spent; any other answer, such as a record moved or removed, fails. Run explicitly with `pytest emr_hyperneat/tests/test_data_release.py -m network`. |
 
 > Every multi-GPU test carries the `multi_gpu` marker and skips when the GPUs it needs are absent:
 > all 26 through a runtime `skipif` on the device count.

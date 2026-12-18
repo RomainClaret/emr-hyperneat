@@ -37,6 +37,7 @@ from emr_hyperneat.engine.functions import (
     RANDOM_SCOPES,
     _parse_prototype_reads,
     activation_function,
+    check_function_count,
     parse_function_palette,
     parse_live_strategy,
     parse_palette_evolution,
@@ -716,8 +717,12 @@ class ConfigurationMixin:
                              f"{guarded_softplus!r}")
         self.df_guarded_softplus = bool(guarded_softplus)
 
-        # For 'cppn_output' mode: number of activation functions available
-        self.df_num_activations = dynamic_funcs.get('num_activations', 4)
+        # For 'cppn_output' mode: number of activation functions available. Checked in every mode,
+        # with a palette too: earlier releases accepted any value, and a node whose index fell past
+        # the list had no activation (it gave 0).
+        self.df_num_activations = check_function_count(
+            dynamic_funcs.get('num_activations', 4), ACTIVATION_LIST, 'ACTIVATION_LIST',
+            'dynamic_functions.num_activations')
 
         # CPPN output configuration for cppn_output mode
         # num_cppn_outputs: How many outputs the CPPN has (default from auto-compute)
@@ -788,12 +793,15 @@ class ConfigurationMixin:
                         f"cppn_output_indices.{purpose} is {LEO_CHANNEL}, LEO's channel"
                     )
 
-        # Validate CPPN output indices
+        # Validate CPPN output indices: each an output of the CPPN, 0 to num_cppn_outputs - 1, as
+        # SubstrateConfig.validate requires. Earlier releases checked the upper bound alone, so a
+        # negative index read an output counted from the end, LEO's included.
         for purpose, idx in self._cppn_output_indices.items():
-            if idx >= self.num_cppn_outputs:
+            if (isinstance(idx, bool) or not isinstance(idx, (int, np.integer))
+                    or not 0 <= int(idx) < self.num_cppn_outputs):
                 raise ValueError(
-                    f"CPPN output index for '{purpose}' ({idx}) >= num_cppn_outputs "
-                    f"({self.num_cppn_outputs}). "
+                    f"CPPN output index for '{purpose}' ({idx!r}) is not an output of a "
+                    f"{self.num_cppn_outputs}-output CPPN (0 to {self.num_cppn_outputs - 1}). "
                     f"Increase num_cppn_outputs or fix cppn_output_indices."
                 )
 
@@ -1051,8 +1059,13 @@ class ConfigurationMixin:
                 f"aggregation.global_function must be one of {sorted(AGGREGATION_FUNCTIONS)}, got "
                 f"{self.agg_global_function!r}")
 
-        # For 'cppn_output' mode: number of aggregation functions available
-        self.agg_num_aggregations = aggregation_config.get('num_aggregations', 4)
+        # For 'cppn_output' mode: number of aggregation functions available. Checked in every mode,
+        # with a palette too: earlier releases accepted any value, and a node whose index fell past
+        # the list had no aggregation (0, or the plain sum on the approximate and hidden-to-hidden
+        # paths).
+        self.agg_num_aggregations = check_function_count(
+            aggregation_config.get('num_aggregations', 4), AGGREGATION_LIST, 'AGGREGATION_LIST',
+            'aggregation.num_aggregations')
         # Aggregation palette: the prototype's palette strategies computed an aggregation palette
         # that was recorded and never applied, and 0.1.0 read no agg_palette a runner set. The
         # per-node modes decode a palette position and map it to the function's AGGREGATION_LIST

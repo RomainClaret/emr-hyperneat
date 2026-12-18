@@ -488,9 +488,10 @@ def split_run(request):
         env=_host_devices_env(request.param),
         capture_output=True,
         text=True,
-        # As test_multi_device_parity.py's split harness: beside a 12-worker suite an x86 Xeon took
-        # 1,701 and 1,764 s on two and three devices, and over 1,800 s on four
-        timeout=3600,
+        # As test_multi_device_parity.py's split harness, only a hang should reach the limit: an x86
+        # Xeon took 1,701 and 1,764 s on two and three devices beside a 12-worker suite, and up to
+        # 3,405 s on four devices with four logical CPUs on a busy machine
+        timeout=7200,
         cwd=tests,
     )
     assert result.returncode == 0, result.stderr[-4000:]

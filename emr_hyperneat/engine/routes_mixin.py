@@ -9,6 +9,7 @@ import numpy as np
 
 from emr_hyperneat.emrhyperneat_base import (
     MultiGPUStrategy,
+    algorithm_block,
     cppn_query_mapping_of,
     get_hierarchical_grid,
 )
@@ -738,8 +739,9 @@ class RoutesMixin:
         """An island's configuration: the run's, with the island's population and the strategy
         SINGLE_GPU (each island is a one-device run of its own)."""
         config = copy.deepcopy(self._island_source)
-        algo_params = (config['algorithm_params']['emrhyperneat']
-                       if 'emrhyperneat' in config.get('algorithm_params', {}) else config)
+        # The block create_config reads: an empty algorithm_params.emrhyperneat leaves the
+        # settings at the top level
+        algo_params = algorithm_block(config)
         algo_params['population_size'] = population
         for key in ('pop_size', 'population_size'):
             if key in (algo_params.get('neat') or {}):

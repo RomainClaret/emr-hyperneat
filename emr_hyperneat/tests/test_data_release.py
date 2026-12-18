@@ -6,16 +6,21 @@ Two layers:
    logic with a mocked Zenodo response and small in-memory archives. These run
    everywhere, including CI, with no network.
 2. Live ``network``-marked tests that confirm the real Zenodo record resolves and
-   serves the archive. They auto-skip when Zenodo is unreachable, so an offline
-   machine or a transient outage skips rather than fails.
+   serves the archive, through the script's retries. They skip when Zenodo cannot be
+   reached or is still busy once the retries are spent, so an offline machine or an
+   outage skips; any other answer, such as a record moved or removed, fails.
 """
 from __future__ import annotations
 
 import hashlib
+import http.client
 import importlib.util
 import io
 import json
+import ssl
+import sys
 import tarfile
+import types
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -68,6 +73,154 @@ def test_resolve_latest_errors_without_archive(monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: io.BytesIO(payload))
     with pytest.raises(SystemExit):
         fr._resolve_latest()
+
+
+# Offline: Zenodo's busy answers are tried again
+
+def _http_error(code: int) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError("https://zenodo.org/x", code, "reason", None, io.BytesIO())
+
+
+class _Response(io.BytesIO):
+    """A response as the fetcher reads it: a body, its Content-Length unless ``length`` is
+    None, and ``breaks`` raised after the body (a chunked transfer or a TLS session that broke).
+    """
+
+    def __init__(self, body: bytes, length: int | None = None,
+                 breaks: BaseException | None = None):
+        super().__init__(body)
+        self.headers = {} if length is None else {"Content-Length": str(length)}
+        self.breaks = breaks
+
+    def read(self, size: int | None = -1) -> bytes:
+        chunk = super().read(size)
+        if self.breaks is not None and not chunk:
+            raise self.breaks
+        return chunk
+
+
+def _answers(monkeypatch, *answers) -> list:
+    """Make urlopen raise or return each of ``answers`` in turn (bytes: a complete response);
+    return its calls."""
+    calls, pending = [], list(answers)
+
+    def fake_urlopen(url, timeout=None):
+        calls.append((url, timeout))
+        answer = pending.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return _Response(answer, len(answer)) if isinstance(answer, bytes) else answer
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    return calls
+
+
+def test_open_tries_a_busy_answer_again(monkeypatch):
+    """An HTTP 429 or 5xx answer is tried again after the first waits, each with the timeout."""
+    waits = []
+    monkeypatch.setattr(fr, "_sleep", waits.append)
+    calls = _answers(monkeypatch, _http_error(429), _http_error(503), b"payload")
+
+    with fr._open("https://zenodo.org/x") as resp:
+        assert resp.read() == b"payload"
+    assert waits == [2, 4]
+    assert [timeout for _, timeout in calls] == [fr._TIMEOUT_S] * 3
+
+
+def test_open_gives_up_after_the_last_wait(monkeypatch):
+    waits = []
+    monkeypatch.setattr(fr, "_sleep", waits.append)
+    calls = _answers(monkeypatch, *[_http_error(429) for _ in range(5)])
+
+    with pytest.raises(urllib.error.HTTPError) as info:
+        fr._open("https://zenodo.org/x")
+    assert info.value.code == 429
+    assert waits == [2, 4, 8, 16] and len(calls) == 5
+
+
+@pytest.mark.parametrize("error", [_http_error(404), urllib.error.URLError("no network")],
+                         ids=["http_404", "no_network"])
+def test_open_raises_another_error_at_once(monkeypatch, error):
+    """An error that another attempt would not change raises without a wait."""
+    waits = []
+    monkeypatch.setattr(fr, "_sleep", waits.append)
+    calls = _answers(monkeypatch, error)
+
+    with pytest.raises(urllib.error.URLError):
+        fr._open("https://zenodo.org/x")
+    assert waits == [] and len(calls) == 1
+
+
+def test_download_writes_the_archive_after_a_busy_answer(tmp_path, monkeypatch):
+    monkeypatch.setattr(fr, "_sleep", lambda seconds: None)
+    _answers(monkeypatch, _http_error(502), b"archive bytes")
+    dest = tmp_path / "a.tar.gz"
+
+    fr._download("https://zenodo.org/a.tar.gz", dest)
+
+    assert dest.read_bytes() == b"archive bytes"
+    assert not (tmp_path / "a.tar.gz.part").exists()
+
+
+def test_download_refuses_a_short_transfer(tmp_path, monkeypatch):
+    """A transfer that ends before its Content-Length raises and leaves nothing."""
+    _answers(monkeypatch, _Response(b"x" * 50, length=100))
+    dest = tmp_path / "a.tar.gz"
+
+    with pytest.raises(urllib.error.ContentTooShortError):
+        fr._download("https://zenodo.org/a.tar.gz", dest)
+    assert not dest.exists() and not (tmp_path / "a.tar.gz.part").exists()
+
+
+@pytest.mark.parametrize("answer", [urllib.error.URLError("busy"), _Response(b"x" * 50, length=100),
+                                    _Response(b"x" * 50, breaks=http.client.IncompleteRead(b"")),
+                                    _Response(b"x" * 50, breaks=ssl.SSLError("bad record mac"))],
+                         ids=["no_answer", "short_transfer", "broken_chunk", "tls_error"])
+def test_a_failed_download_stops_with_the_advice_and_keeps_an_archive(tmp_path, monkeypatch,
+                                                                      answer):
+    """A download that fails says how to fetch the archive by hand, leaves no partial file
+    and keeps the archive an earlier ``--keep`` run left."""
+    latest = ("https://zenodo.org/a.tar.gz", "0" * 32, "a.tar.gz", "10.5281/zenodo.1")
+    monkeypatch.setattr(fr, "_resolve_latest", lambda: latest)
+    monkeypatch.setattr(fr, "tempfile", types.SimpleNamespace(gettempdir=lambda: str(tmp_path)))
+    monkeypatch.setattr(sys, "argv", ["fetch_results.py"])
+    _answers(monkeypatch, answer)
+    kept = tmp_path / "a.tar.gz"
+    kept.write_bytes(b"kept")
+
+    with pytest.raises(SystemExit) as info:
+        fr.main()
+    assert "--archive" in str(info.value)
+    assert kept.read_bytes() == b"kept"
+    assert not (tmp_path / "a.tar.gz.part").exists()
+
+
+# Offline: when the live tests skip
+
+def _skip_if_unreachable(error: BaseException, what: str) -> None:
+    """Skip when ``error`` says Zenodo cannot be reached or is still busy after the fetcher's
+    retries; raise any other HTTP answer, such as a record moved or removed (404), which a
+    user would meet too."""
+    if isinstance(error, urllib.error.HTTPError) and error.code not in fr._RETRY_CODES:
+        raise error
+    pytest.skip(f"{what}: {error}")
+
+
+@pytest.mark.parametrize("error", [urllib.error.URLError("no network"), _http_error(429),
+                                   _http_error(503), TimeoutError("timed out"),
+                                   http.client.IncompleteRead(b""), ssl.SSLError("bad record mac")],
+                         ids=["no_network", "http_429", "http_503", "timeout", "broken_chunk",
+                              "tls_error"])
+def test_the_live_tests_skip_when_zenodo_cannot_be_reached(error):
+    assert isinstance(error, fr._NETWORK_ERRORS)  # what the live tests catch
+    with pytest.raises(pytest.skip.Exception):
+        _skip_if_unreachable(error, "Zenodo unreachable")
+
+
+def test_the_live_tests_fail_on_another_answer():
+    """A record moved or removed fails the live tests instead of skipping them."""
+    with pytest.raises(urllib.error.HTTPError):
+        _skip_if_unreachable(_http_error(404), "Zenodo unreachable")
 
 
 # Offline: checksum verification
@@ -126,8 +279,8 @@ def test_zenodo_live_resolves_and_reachable():
     """The real concept record resolves to a well-formed, downloadable archive."""
     try:
         url, md5, name, doi = fr._resolve_latest()
-    except OSError as e:  # URLError / timeout / DNS: offline, not a regression
-        pytest.skip(f"Zenodo unreachable: {e}")
+    except fr._NETWORK_ERRORS as e:
+        _skip_if_unreachable(e, "Zenodo unreachable")
 
     assert "zenodo.org" in url
     assert len(md5) == 32 and all(c in "0123456789abcdef" for c in md5)
@@ -135,10 +288,10 @@ def test_zenodo_live_resolves_and_reachable():
     assert doi.startswith("10.5281/zenodo.")
 
     try:  # confirm Zenodo serves the file, without pulling the whole ~9.5 MB
-        with urllib.request.urlopen(url, timeout=30) as resp:
+        with fr._open(url) as resp:
             head = resp.read(8192)
-    except OSError as e:
-        pytest.skip(f"Zenodo archive unreachable: {e}")
+    except fr._NETWORK_ERRORS as e:
+        _skip_if_unreachable(e, "Zenodo archive unreachable")
     assert head, "archive URL returned no data"
 
 
@@ -149,7 +302,7 @@ def test_zenodo_archive_downloads_and_md5_matches(tmp_path):
     try:
         url, md5, name, _ = fr._resolve_latest()
         dest = tmp_path / name
-        urllib.request.urlretrieve(url, dest)  # noqa: S310 (trusted Zenodo URL)
-    except OSError as e:
-        pytest.skip(f"Zenodo unreachable: {e}")
+        fr._download(url, dest)
+    except fr._NETWORK_ERRORS as e:
+        _skip_if_unreachable(e, "Zenodo unreachable")
     fr._verify(dest, md5)  # raises SystemExit on mismatch

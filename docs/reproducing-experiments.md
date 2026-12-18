@@ -87,7 +87,12 @@ under the settings these papers' scripts use: its one fix that can change a run,
 species sizing by fitness, acts under `species_number_calculate_by: fitness`, which none of them
 sets. Nor does 0.4.1: the CPPN activations it corrects (`cos`, `abs`, `square` and `cube`) appear in
 none of these papers' configurations, which keep the default CPPN functions, and its other changes
-give the same values on a CPU.
+give the same values on a CPU. Nor does 0.4.2: these papers' scripts pass their settings inside
+`algorithm_params.emrhyperneat`, which it reads as before, and their function counts (4 activations,
+4 or 6 aggregations) pass the checks it adds. The CPPN output channels and palettes it now refuses
+can only come from `cppn_output_indices` and the substrate API, and the hidden-to-hidden `product`
+and `maxabs` it corrects act only under `hh_aggregation_mode: dynamic`; none of these papers'
+scripts sets or uses any of the three. Its data fetcher's retries change no computed value.
 
 The paper-validation tests check each paper's recorded values on every release.
 
@@ -108,7 +113,9 @@ python scripts/fetch_results.py            # download from Zenodo, verify md5, u
 > `python scripts/fetch_results.py --archive <path-to-archive.tar.gz>`.
 
 `fetch_results.py` downloads one archive, checks the md5 Zenodo publishes for it, and unpacks only the `papers/`-prefixed
-members into each paper's `results/` and `data/` folders. Useful flags:
+members into each paper's `results/` and `data/` folders. When Zenodo answers a request with HTTP 429 (Too Many
+Requests), 500, 502, 503 or 504, which it does while busy, the script tries that request again after 2, 4, 8 and
+16 s. A download that fails leaves no partial archive. Useful flags:
 
 | Flag | Effect |
 |---|---|
