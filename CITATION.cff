@@ -10,8 +10,8 @@ abstract: >-
 type: software
 license: GPL-3.0-or-later
 repository-code: "https://github.com/RomainClaret/emr-hyperneat"
-version: 0.4.2
-date-released: "2026-12-18"
+version: 0.4.3
+date-released: "2026-12-22"
 authors:
   - family-names: Claret
     given-names: Romain

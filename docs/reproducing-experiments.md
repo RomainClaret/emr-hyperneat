@@ -92,7 +92,8 @@ give the same values on a CPU. Nor does 0.4.2: these papers' scripts pass their 
 4 or 6 aggregations) pass the checks it adds. The CPPN output channels and palettes it now refuses
 can only come from `cppn_output_indices` and the substrate API, and the hidden-to-hidden `product`
 and `maxabs` it corrects act only under `hh_aggregation_mode: dynamic`; none of these papers'
-scripts sets or uses any of the three. Its data fetcher's retries change no computed value.
+scripts sets or uses any of the three. Its data fetcher's retries change no computed value. Nor does
+0.4.3, which changes only two test files and the documentation.
 
 The paper-validation tests check each paper's recorded values on every release.
 

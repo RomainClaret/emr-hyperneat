@@ -104,6 +104,20 @@ directory and the second run of any file is several times faster:
 export JAX_COMPILATION_CACHE_DIR=$HOME/.cache/emr-jax    # any writable directory
 ```
 
+### On a TPU
+
+Five files have run on one TPU model only, a TPU v5e (jax 0.6.1, libtpu 0.0.15,
+`JAX_DEFAULT_MATMUL_PRECISION=highest`). `test_smoke.py`, `test_execution_config.py` and
+`test_query_mapping.py` pass there as they are (two cases of the last skip off the CPU, where `auto`
+always takes the vmap). `test_cppn_activations.py` and `test_golden.py` take allowances there, each
+twice the largest difference measured on the v5e, rounded up to one significant figure. `jnp.tanh`
+on the v5e differs from NumPy's by up to 4.4e-5 at the 25 points of [-3, 3] the test compares, where
+the CPU's agrees within the file's 2e-6, so `test_cppn_activations.py` compares within an absolute
+9e-5 on a TPU. The golden configuration's generation-0 best is 0.730318 there, 1.2379e-4 relative
+below the CPU pin, and its mean 8.3e-6 relative below, so `test_golden.py`, whose exact check runs in
+a CPU subprocess as it does on a GPU, compares the TPU's own values with the pins within a relative
+3e-4. Both files pass on the v5e with these allowances.
+
 ### On the CPU
 
 The CPU contracts hold bitwise on the arm64 and x86 processors the suite ran on, except where noted
@@ -216,7 +230,7 @@ Select or deselect groups of tests with `-m`:
 | Marker | Meaning |
 |---|---|
 | `slow` | Long-running tests. Deselect with `-m "not slow"` for the fast gate. |
-| `golden_cpu` | Exact golden-value regressions. They run only on `jax==0.6.1` (install with `-c requirements-lock.txt`) and only on a CPU architecture with a recorded value (`arm64` and `x86_64`, both recorded under the canonical rule and identical to the last digit); anywhere else they skip with instructions, so the fast gate stays green on any stack. On a process whose default backend is a GPU the check runs in a CPU subprocess: the pins are CPU values. |
+| `golden_cpu` | Exact golden-value regressions. They run only on `jax==0.6.1` (install with `-c requirements-lock.txt`) and only on a CPU architecture with a recorded value (`arm64` and `x86_64`, both recorded under the canonical rule and identical to the last digit); anywhere else they skip with instructions, so the fast gate stays green on any stack. On a process whose default backend is not the CPU (a GPU or a TPU) the check runs in a CPU subprocess, the pins being CPU values, and the process's own generation 0 is then compared with the pins within a relative 1e-4 (`GPU_TRAJECTORY_RTOL`) on a GPU and 3e-4 (`TPU_GOLDEN_RTOL`) on a TPU. |
 | `paper` | The paper-validation tests re-run a paper's simplest experiment and assert its headline finding (see below). |
 | `multi_gpu` | Need GPU devices and skip without them: all 26 need at least two (one of them four). **Deselected on GitHub** (its runners have no GPU); run locally with `-m multi_gpu`, see below. |
 | `cuda` | Need one GPU with less memory than the configuration asks for. `test_depth_offload_gpu.py` is the only user: it sizes its depth from the device, so it is correct on an 11 GB card and an 80 GB one, and skips when no GPU is present. Also marked `slow`, so CI's `not slow` filter already excludes it; run it with `-m cuda`. |

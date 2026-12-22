@@ -49,8 +49,19 @@ def engine(options, default, population=20, **neat_mutation):
     return algorithm, algorithm.create_config(config)
 
 
+# On a TPU v5e (jax 0.6.1, libtpu 0.0.15, matmul precision highest), the only TPU model measured,
+# jnp.tanh differs from NumPy's tanh by more than on the CPU: by up to 4.3988e-5 at the 25 points
+# of [-3, 3] that test_a_name_computes_its_function[tanh] compares. The outputs of
+# test_a_hidden_node_applies_it, whose output node applies tanh, differed there by 3.5e-6 to 2.1e-5
+# for the ten functions, and the other nine functions, applied alone, passed at this file's 2e-6.
+# The allowance on a TPU is twice the largest difference measured, rounded up to one significant
+# figure, and absolute because tanh is bounded.
+TPU_ATOL = 9e-5
+
+
 def close(computed, expected):
-    np.testing.assert_allclose(np.asarray(computed), expected, rtol=2e-6, atol=2e-6)
+    atol = TPU_ATOL if jax.default_backend() == 'tpu' else 2e-6
+    np.testing.assert_allclose(np.asarray(computed), expected, rtol=2e-6, atol=atol)
 
 
 def test_every_accepted_name_has_a_reference():

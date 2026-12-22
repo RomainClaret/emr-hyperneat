@@ -12,9 +12,9 @@ Two layers of protection:
    (CPU, jax 0.6.1). Guards against silent numeric drift from future feature
    additions. Marked ``golden_cpu``: deselect it when intentionally changing JAX
    versions (then re-record the constants here). The mean is pinned per CPU
-   architecture, see below. When the process's default backend is a GPU, the
-   check runs in a CPU subprocess: the pins are CPU values, and GPU kernels round
-   differently.
+   architecture, see below. When the process's default backend is not the CPU (a
+   GPU or a TPU), the check runs in a CPU subprocess: the pins are CPU values, and
+   the other backends round differently.
 """
 import json
 import math
@@ -60,6 +60,15 @@ GOLDEN_GEN0_MEAN_BY_MACHINE = {
     "x86_64": 0.6064587235450745,
 }
 GOLDEN_TOL = 1e-9
+
+# Off the CPU the test also compares the device's own generation 0 with the pins: within
+# GPU_TRAJECTORY_RTOL (float32 rounding) on a GPU, and within TPU_GOLDEN_RTOL on a TPU. On a TPU
+# v5e (jax 0.6.1, libtpu 0.0.15, matmul precision highest), the only TPU model measured, the best
+# is 0.730318, 9.04e-5 below the pin (1.2379e-4 relative), the same on a one-chip host and on an
+# eight-chip one, which computes on its first chip; on the one-chip host the mean is 0.6064537,
+# 8.3e-6 relative below its pin. The allowance is twice the largest relative difference measured
+# there, rounded up to one significant figure.
+TPU_GOLDEN_RTOL = 3e-4
 
 GOLDEN_CONFIG = {
     "algorithm_params": {
@@ -120,11 +129,12 @@ def _golden_generation_zero():
 def _golden_generation_zero_on_cpu():
     """``_golden_generation_zero`` in a fresh interpreter pinned to XLA:CPU.
 
-    The goldens are CPU values. A process whose default backend is a GPU cannot
-    reproduce them in-process: the package places its arrays on ``jax.devices()[0]``,
-    and GPU kernels round differently (an RTX 2080 Ti puts the generation-0 best
-    2.4e-7 below the pin). ``JAX_PLATFORMS`` must be set before JAX initializes, so
-    the check runs in a subprocess, the way the paper-validation tests do.
+    The goldens are CPU values. A process whose default backend is a GPU or a TPU
+    cannot reproduce them in-process: the package places its arrays on
+    ``jax.devices()[0]``, and those backends round differently (an RTX 2080 Ti puts the
+    generation-0 best 2.4e-7 below the pin, a TPU v5e 9.04e-5). ``JAX_PLATFORMS`` must
+    be set before JAX initializes, so the check runs in a subprocess, the way the
+    paper-validation tests do.
     """
     code = (
         "import json, sys\n"
@@ -184,22 +194,25 @@ def test_golden_xor_trajectory(xor_problem):
         best, mean = _golden_generation_zero()
     else:
         best, mean = _golden_generation_zero_on_cpu()
-        # The pins are CPU values, so the exact check above runs on CPU. That alone
-        # would make this test blind to the backend it is running on; also observe
-        # the in-process value here, to float32 rounding (an RTX 2080 Ti puts the
-        # generation-0 best 2.4e-7 below the pin, 3.3e-7 relative).
-        device_best, device_mean = _golden_generation_zero()
-        np.testing.assert_allclose(
-            device_best, GOLDEN_GEN0_BEST, rtol=GPU_TRAJECTORY_RTOL, atol=0.0,
-            equal_nan=False,
-            err_msg=f"{jax.default_backend()} golden best beyond float32 rounding of the CPU pin")
-        np.testing.assert_allclose(
-            device_mean, golden_mean, rtol=GPU_TRAJECTORY_RTOL, atol=0.0,
-            equal_nan=False,
-            err_msg=f"{jax.default_backend()} golden mean beyond float32 rounding of the CPU pin")
     assert abs(best - GOLDEN_GEN0_BEST) < GOLDEN_TOL, (
         f"golden best drifted: {best!r} != {GOLDEN_GEN0_BEST!r}"
     )
     assert abs(mean - golden_mean) < GOLDEN_TOL, (
         f"golden mean drifted on {machine}: {mean!r} != {golden_mean!r}"
     )
+    if jax.default_backend() != "cpu":
+        # The pins are CPU values, so the exact check above runs on CPU. That alone
+        # would make this test blind to the backend it is running on; also observe
+        # the in-process value here: to float32 rounding on a GPU (an RTX 2080 Ti puts the
+        # generation-0 best 2.4e-7 below the pin, 3.3e-7 relative), to TPU_GOLDEN_RTOL on a
+        # TPU. The exact check comes first, so it runs whether or not the device's values
+        # are within the allowance.
+        backend = jax.default_backend()
+        rtol = TPU_GOLDEN_RTOL if backend == "tpu" else GPU_TRAJECTORY_RTOL
+        device_best, device_mean = _golden_generation_zero()
+        np.testing.assert_allclose(
+            device_best, GOLDEN_GEN0_BEST, rtol=rtol, atol=0.0, equal_nan=False,
+            err_msg=f"{backend} golden best beyond {rtol:g} relative of the CPU pin")
+        np.testing.assert_allclose(
+            device_mean, golden_mean, rtol=rtol, atol=0.0, equal_nan=False,
+            err_msg=f"{backend} golden mean beyond {rtol:g} relative of the CPU pin")

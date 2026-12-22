@@ -3,6 +3,34 @@
 Notable changes to the released `emr_hyperneat` package. The version tracks
 `emr_hyperneat/_version.py`.
 
+## 0.4.3
+
+No computed value changes: this release gives two test files allowances on a TPU and adds a TPU
+section to the testing documentation.
+
+### Tests and CI
+
+- `tests/test_cppn_activations.py` and `tests/test_golden.py` take allowances measured on a TPU v5e
+  (jax 0.6.1, libtpu 0.0.15, `JAX_DEFAULT_MATMUL_PRECISION=highest`), where both failed: `jnp.tanh`
+  there differs from NumPy's by up to 4.4e-5 at the test's 25 points in [-3, 3], past the file's
+  2e-6, and the golden configuration's generation-0 best is 1.2379e-4 relative below the CPU pin,
+  past the 1e-4 (`GPU_TRAJECTORY_RTOL`) that `test_golden.py` allowed on every backend but the
+  CPU. On a TPU, `test_cppn_activations.py` compares within an absolute 9e-5 (`TPU_ATOL`) and
+  `test_golden.py` the device's generation 0 with the pins within a relative 3e-4
+  (`TPU_GOLDEN_RTOL`): twice the largest difference measured there, rounded up to one significant
+  figure. Both pass on the v5e with them; the comparisons on the CPU and on a GPU are unchanged.
+- `tests/test_golden.py` checks the CPU values against the pins before it compares the device's
+  own, so on a GPU or a TPU the exact check runs whether or not the device's values are within the
+  allowance.
+
+### Documentation
+
+- `docs/testing.md` has a section on a TPU: the five files that have run on one, a TPU v5e, and the
+  two allowances. Its `golden_cpu` row says that the check runs in a CPU subprocess on any backend
+  but the CPU, and names the allowances of the device comparison.
+- `docs/reproducing-experiments.md` covers 0.4.3 where it says which releases give the papers'
+  results.
+
 ## 0.4.2
 
 Computed values change in three cases only: a flat configuration whose settings add CPPN outputs or
