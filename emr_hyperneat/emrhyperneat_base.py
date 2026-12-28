@@ -1953,11 +1953,19 @@ class EMRHyperNEATChunking(BaseAlgorithm):
             }),
             'selection': _neat_operator_block(algo_params, 'neat_selection', {
                 'genome_elitism': 15, 'survival_threshold': 0.2,
+                # Off: TensorNEAT's default draw (docs/configuration.md, "neat / population")
+                'member_parents_only': False,
             }),
             'activation_options': ['tanh', 'sin', 'gauss'],
             'activation_default': 'tanh',
             'verbose': False,
         }
+        # The schema's strict bool refuses anything else too, but names its own field; this names
+        # the configuration's key
+        member_parents_only = flat_params['selection']['member_parents_only']
+        if not isinstance(member_parents_only, bool):
+            raise ValueError(f"neat_selection.member_parents_only must be a bool, got "
+                             f"{member_parents_only!r}")
 
         # Override CPPN activation from external config if provided
         cppn_activation = cppn_section.get('activation', {})
@@ -1974,11 +1982,6 @@ class EMRHyperNEATChunking(BaseAlgorithm):
                   f"default={act_default}, mutate_rate={act_mutate}")
 
         self.neat_algo = self.adapter.build_neat_config(flat_params)
-        # Under JAX's x64 mode TensorNEAT's species update traces lax.cond branches of different
-        # dtypes and stops at the first tell; this gives its species module a dtype-unifying cond
-        # (x64_compat.py). Under float32 it does nothing.
-        from emr_hyperneat.x64_compat import ensure_x64_species_dtypes
-        ensure_x64_species_dtypes()
         self._jitted_cppn_forward = jax.jit(
             self.neat_algo.genome.forward, static_argnums=(0,)
         )

@@ -38,6 +38,26 @@ Deep substrates run through
 memory-bounded execution modes and optional multi-GPU strategies. The mechanism, end to end:
 [docs/architecture.md](docs/architecture.md#how-a-generation-is-computed).
 
+## Speed on different hardware
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/figures/speed_dark.png">
+    <img src="docs/figures/speed_light.png" width="820"
+         alt="Seconds per generation (log scale) of the same EMR-HyperNEAT 0.4.3 experiment, XOR feed-forward with the h->h cache off, at depths 3 to 7 and populations 150 and 1,000, on two CPUs (16 cores of a Xeon E5-2683 v4; two Xeon Gold 6542Y, 48 cores) and four GPUs (V100, A100, L40S, H100 NVL). At depth 7, population 1,000: 40.6 and 20.3 s on the CPUs, 4.52 to 0.773 s on the GPUs.">
+  </picture>
+</p>
+
+One experiment, timed on six machines with release 0.4.3: XOR, feed-forward, the h->h connection
+cache off, seed 42 and float32, at depths 3 to 7 (340 to 87,380 candidate positions) and
+populations 150 and 1,000. Each dot is the median of 3 rounds, a round's value being the median
+time per generation after the first, which compiles; each machine was held for these runs alone,
+and each GPU row ran on one GPU at matmul precision `highest`. At depth 3 with population 150 the
+GPUs take 0.019 to 0.042 s per generation and the Xeon Gold 6542Y 0.048 s; at depth 7 with
+population 1,000 the GPUs take 0.773 to 4.52 s and the Xeon Gold 6542Y 20.3 s. These are times per
+generation, not speedups over ES-HyperNEAT. The tables and the method:
+[docs/hardware.md](docs/hardware.md#time-per-generation-on-six-machines).
+
 ## Documentation
 
 Full guides live in [`docs/`](docs/README.md):
@@ -50,6 +70,7 @@ Full guides live in [`docs/`](docs/README.md):
 | [Configuration reference](docs/configuration.md) | Every knob: the substrate and the four feature dimensions. |
 | [Testing](docs/testing.md) | The test suite, markers, and validating CI locally with `act`. |
 | [Reproducing experiments](docs/reproducing-experiments.md) | Fetching the data release and regenerating each paper's results. |
+| [Hardware](docs/hardware.md) | The CPUs, GPUs and TPU the tests have run on, how far CPPN outputs agree across devices, and one experiment's time per generation on six machines. |
 | [Changelog](CHANGELOG.md) | What this release contains. |
 
 ## Status
@@ -94,7 +115,8 @@ export JAX_PLATFORMS=cpu                                        # CPU runs the l
 
 Requires Python ≥ 3.10. The `-c requirements-lock.txt` constraint pins the exact stack the published
 results were produced on (JAX 0.6.1); omit it to run on any JAX in the supported range
-(0.5-0.6.x, see `pyproject.toml`); the bit-exact golden tests auto-skip off 0.6.x. Full instructions, GPU setup, and troubleshooting:
+(0.5-0.6.x, see `pyproject.toml`); the bit-exact golden tests auto-skip off jax 0.6.1.
+Full instructions, GPU setup, and troubleshooting:
 [docs/installation.md](docs/installation.md).
 
 ## Quick start

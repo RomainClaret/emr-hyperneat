@@ -1015,13 +1015,14 @@ generations and final key, and the same best of every generation to 1e-6
 ## 64-bit floats
 
 EMR computes in float32 unless JAX's x64 mode is on (`JAX_ENABLE_X64=1` in the environment, or
-`jax.config.update('jax_enable_x64', True)` before the first JAX computation). Under x64 the
-fitness and the species bookkeeping are float64 (the problem's inputs stay float32), so results
-differ from float32 runs; no published result ran under x64. In 0.1.0 x64 stopped every run at
-its first generation: TensorNEAT's species update traced two `lax.cond` calls whose branches differ
-in dtype under x64, and raised "cond branches must have equal output types". `create_config` now
-gives TensorNEAT's species module a `lax.cond` that casts both branches to their promoted dtype
-(`emr_hyperneat/x64_compat.py`); under float32 nothing changes.
+`jax.config.update('jax_enable_x64', True)` before the first JAX computation). Under x64 the fitness
+and the species bookkeeping are float64 (the problem's inputs stay float32), so results differ from
+float32 runs; no published result ran under x64. In 0.1.0 x64 stopped every run at its first
+generation: TensorNEAT's species update traced `lax.cond` calls whose branches differ in dtype under
+x64, and raised "cond branches must have equal output types". TensorNEAT's species module, from the
+pin dcff5de on, casts the branches of its stagnation check, its stagnation update and its member
+count, and its spawn counts, to one dtype each, so EMR runs under x64 with TensorNEAT unpatched;
+under float32 nothing changes.
 
 ## `neat` / population
 
@@ -1038,13 +1039,29 @@ the defaults shown; an unknown setting raises:
 "neat_mutation":  {"conn_add_prob": 0.5, "conn_delete_prob": 0.5,
                    "node_add_prob": 0.2, "node_delete_prob": 0.2},
 "neat_species":   {"compatibility_threshold": 3.0, "max_stagnation": 20, "species_elitism": 15},
-"neat_selection": {"genome_elitism": 15, "survival_threshold": 0.2},
+"neat_selection": {"genome_elitism": 15, "survival_threshold": 0.2,
+                   "member_parents_only": False},
 ```
 
 **Changed in 0.2.0.** 0.1.0 applied these defaults whatever a configuration set; drop the blocks to
 reproduce a 0.1.0 run that set them. Any other key in the `neat` block is not read: it raises (an
 operator setting placed there names its block), except `species_size`, which the per-node paper's
 runners carry and which is accepted.
+
+`member_parents_only` (`True` or `False`; any other value raises) decides where a species takes its
+parents and elites. With `True` they come from its own members: at least min(2, members) of them
+survive as parents (floor(`survival_threshold` x members) when that is more), and the species keeps
+no more elites than it has members. With `False`, the default, a species with fewer than
+2 / `survival_threshold` members breeds its children beyond the elites from its best member crossed
+with itself (below 1 / `survival_threshold` members its parent probabilities are 0/0, and on
+jax 0.6.1 the draw returns that member), and a species with fewer members than `genome_elitism` that
+spawns more children than it has members copies other species' genomes as elites: those with the
+highest population indices, whatever their fitness. So the two values draw different parents for a
+species of 2 to fewer than 2 / `survival_threshold` members (2 to 9 at the default 0.2), and
+different elites for a species with fewer members than `genome_elitism` (15 by default) that spawns
+more children than it has members. With either value, a member whose fitness is -inf (EMR gives
+selection a NaN fitness as -inf) ranks with the other species' genomes, which can then take its
+parent and elite slots. The setting is TensorNEAT's `member_parents_only`.
 
 ## `cppn.activation`: the CPPN's functions
 

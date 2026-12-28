@@ -4,8 +4,9 @@ With ``JAX_ENABLE_X64=1`` EMR stopped at its first generation on every platform:
 species update traces two ``lax.cond`` calls whose branches differ in dtype (``check_stagnation``:
 float32 fitness and generation against the species state's float64 ``best_fitness`` and
 ``last_improved``; ``count_members``: ``jnp.nan`` as float64 against a float32 count), and tracing
-raised "cond branches must have equal output types". EMR's ``create_config`` now
-gives the species module a dtype-unifying ``lax.cond`` when x64 is on (``x64_compat.py``).
+raised "cond branches must have equal output types". TensorNEAT's species module, from the pin
+dcff5de on, casts those branches and its spawn counts to one dtype each, so EMR runs under x64 with
+TensorNEAT unpatched.
 
 Under x64 the plain feed-forward fitness would be float32, on the traceable core and on the general
 path alike: TensorNEAT's CPPN forward returns weakly typed float64, the on-device query keeps the
@@ -22,12 +23,9 @@ import textwrap
 
 import json
 
-import jax
 import jax.numpy as jnp
 import numpy as np
-import pytest
 
-from emr_hyperneat import x64_compat
 from emr_hyperneat import emrhyperneat as engine
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -79,25 +77,29 @@ class TestX64Generations:
             assert (finite, positive, best_dtype, count_dtype) == ('True', 'True', 'float64',
                                                                    'float64')
 
-    def test_negative_control_without_the_patch(self):
-        """With the species module's real ``jax`` put back after create_config, the first tell
-        raises the error 0.1.0 raised, so the generations above pass because of the patch."""
+    def test_tensorneat_unpatched_and_no_scatter_warning(self):
+        """EMR leaves TensorNEAT's species module as it is (its ``jax`` is jax itself), and three
+        generations raise no FutureWarning from the species update's scatter of the spawn counts,
+        so the generations above run on TensorNEAT's own code. On a TensorNEAT before dcff5de the
+        first tell raises "cond branches must have equal output types" instead."""
         out = _run_x64('''
+            import warnings
             import jax
             from conftest import XORProblem, create_base_config, EMRHyperNEAT
             from tensorneat.algorithm.neat import species as species_module
+            # Only that scatter warning is an error, so an unrelated FutureWarning cannot fail this
+            warnings.filterwarnings('error', message='scatter inputs have incompatible types',
+                                    category=FutureWarning)
             config = create_base_config(population_size=30, max_depth=3)
             algorithm = EMRHyperNEAT()
             problem = XORProblem()
             state = algorithm.initialize(algorithm.create_config(config), problem, seed=42)
-            species_module.jax = jax
-            try:
-                algorithm.run_generation(state, problem)
-                print('NO ERROR')
-            except TypeError as exc:
-                print('TypeError', 'cond branches must have equal output types' in str(exc))
+            print('UNPATCHED', species_module.jax is jax)
+            for _ in range(3):
+                state, _ = algorithm.run_generation(state, problem)
+            print('DONE', str(state.species.best_fitness.dtype))
         ''')
-        assert 'TypeError True' in out
+        assert 'UNPATCHED True' in out and 'DONE float64' in out, out
 
 
 _CORE_AND_GENERAL = '''
@@ -192,13 +194,6 @@ class TestFeedforwardFloat64:
 
 
 class TestFloat32Untouched:
-    def test_nothing_is_patched_under_float32(self):
-        """Under float32 (this process) ensure_x64_species_dtypes does nothing: the species module
-        keeps the real jax, so float32 runs trace what they traced before."""
-        assert not jax.config.x64_enabled
-        assert x64_compat.ensure_x64_species_dtypes() is False
-        assert x64_compat.species_module().jax is jax
-
     def test_strong_default_float_keeps_float32_values(self):
         """Under float32 the cast only drops the weak type: float32 in, the same bytes out."""
         weak = jnp.full((5,), 0.1)
@@ -206,42 +201,3 @@ class TestFloat32Untouched:
         strong = engine.strong_default_float(weak)
         assert strong.dtype == jnp.float32 and not strong.weak_type
         assert np.asarray(strong).tobytes() == np.asarray(weak).tobytes()
-
-
-class TestUnifyingCond:
-    def test_promotes_mismatched_branches(self):
-        """Branches of different dtypes, leaf by leaf, come out at the promoted dtype; plain
-        lax.cond refuses them."""
-        def true_fun():
-            return jnp.float32(1.0), jnp.int32(2)
-
-        def false_fun():
-            return jnp.int32(3), jnp.float32(4.0)
-
-        for pred, values in ((True, [1.0, 2.0]), (False, [3.0, 4.0])):
-            out = jax.jit(lambda p: x64_compat.unifying_cond(p, true_fun, false_fun))(pred)
-            assert [str(leaf.dtype) for leaf in out] == ['float32', 'float32']
-            assert [float(leaf) for leaf in out] == values
-        with pytest.raises(TypeError, match='cond branches must have equal output types'):
-            jax.jit(lambda p: jax.lax.cond(p, true_fun, false_fun))(True)
-
-    def test_equal_dtypes_are_left_as_they_are(self):
-        """Matching branches give lax.cond's own result, value for value."""
-        def branches(x):
-            return (lambda: x * 2.0, lambda: x - 1.0)
-
-        x = jnp.arange(4, dtype=jnp.float32)
-        for pred in (True, False):
-            ours = x64_compat.unifying_cond(pred, *branches(x))
-            theirs = jax.lax.cond(pred, *branches(x))
-            assert ours.dtype == theirs.dtype and bool(jnp.array_equal(ours, theirs))
-
-    def test_idempotent_under_x64(self):
-        out = _run_x64('''
-            from emr_hyperneat import x64_compat
-            assert x64_compat.ensure_x64_species_dtypes() is True
-            first = x64_compat.species_module().jax
-            assert x64_compat.ensure_x64_species_dtypes() is True
-            print('SAME', x64_compat.species_module().jax is first)
-        ''')
-        assert 'SAME True' in out

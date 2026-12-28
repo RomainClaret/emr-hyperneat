@@ -64,11 +64,12 @@ export JAX_PLATFORMS=cpu
 export TF_CPP_MIN_LOG_LEVEL=3   # silence Metal/XLA init chatter on macOS
 ```
 
-For a GPU, install a CUDA build of JAX and select it:
+For a GPU, install a CUDA build of JAX, select it, and keep float32 matrix products in float32:
 
 ```bash
 pip install "jax[cuda12]==0.6.1"
 export JAX_PLATFORMS=gpu
+export JAX_DEFAULT_MATMUL_PRECISION=highest
 ```
 
 **Then check that it took, because the failure mode is silent:**
@@ -86,6 +87,22 @@ after a single `Unable to load cuSPARSE` warning. Pin the CUDA userspace to the 
 pip install "nvidia-cublas-cu12==12.4.5.8" "nvidia-cusparse-cu12==12.3.1.170" \
             "nvidia-cuda-runtime-cu12==12.4.127" "nvidia-cudnn-cu12>=9.8,<10"
 ```
+
+On a GPU from Ampere on (A10G, A100, L4, L40S, H100, H200, RTX PRO 6000 and later), JAX's default
+matmul precision is TF32 (TensorFloat-32: float32's range with a 10-bit mantissa), which can change
+what EMR builds, not only the last digits. On one run of a recurrent orientation task (`hidden_only`
+recurrence, h->h cache off, population 150, `max_depth` 5, 20 generations, seed 42; jax 0.6.1, an
+engine version that predates 0.2.0), the default precision put the generation-0 best fitness 7.6e-6
+below the float32 value on an L4, A10G, L40S, A100 (SXM4, 80 GB), H200 and RTX PRO 6000. From
+generation 1 on, the genomes reached other positions: at generation 19 the 150 genomes reached 600,
+28 and 0 positions in all on the first three resolution levels, against 600, 84 and 36 in float32
+(none deeper in either), and the best fitness was 0.91387 against 0.91350. With `highest`, those six
+GPUs and a T4 gave one history, two runs each. On the T4 (Turing, which has no TF32), the default
+precision gave that history too. The test suite sets `highest` itself
+(`emr_hyperneat/tests/conftest.py`); the package does not, so set it for your own runs, as above or
+with `jax.config.update('jax_default_matmul_precision', 'highest')` before anything compiles. The
+multi-GPU worker processes start with the parent's setting. A run at TF32 is a different experiment,
+not a noisier copy: do not pool it with float32 runs.
 
 Everything in this repo runs on CPU; a GPU is only needed to *re-measure* the substrate-scaling
 speedups from scratch (the published tables themselves regenerate from data on CPU). Enabling the

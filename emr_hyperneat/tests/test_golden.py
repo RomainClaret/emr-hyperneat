@@ -172,9 +172,9 @@ def test_same_seed_is_bit_identical(base_config, xor_problem):
 
 @pytest.mark.golden_cpu
 @pytest.mark.skipif(
-    not jax.__version__.startswith("0.6"),
+    jax.__version__ != "0.6.1",
     reason=(
-        "golden values were recorded on jax 0.6.x; install the pinned stack "
+        "golden values were recorded on jax 0.6.1; install the pinned stack "
         "(pip install -e . -c requirements-lock.txt) to run them, or re-record "
         "the constants for a new JAX version"
     ),

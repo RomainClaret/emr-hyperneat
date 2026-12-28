@@ -159,7 +159,7 @@ _UNKNOWN_KEY_HINTS: Dict[Tuple[str, str], str] = {
                 ('conn_add_prob', 'conn_delete_prob', 'node_add_prob', 'node_delete_prob'),
             ),
             ('neat_species', ('compatibility_threshold', 'max_stagnation', 'species_elitism')),
-            ('neat_selection', ('genome_elitism', 'survival_threshold')),
+            ('neat_selection', ('genome_elitism', 'survival_threshold', 'member_parents_only')),
         )
         for key in keys
     },

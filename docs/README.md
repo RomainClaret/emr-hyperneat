@@ -13,6 +13,7 @@ If you are new here, read the pages in this order:
 | 4 | [Configuration reference](configuration.md) | Every config knob: the substrate, and the four feature dimensions (dynamic activations, aggregation, neuromodulation, recurrence). |
 | 5 | [Testing](testing.md) | Run the test suite, the markers, and validate the GitHub Action locally with `act`. |
 | 6 | [Reproducing the paper experiments](reproducing-experiments.md) | Fetch the data release and regenerate each paper's tables and figures. |
+| 7 | [Hardware](hardware.md) | The processors, GPUs and TPU the tests have run on, what ran on each, how far CPPN outputs agree across devices, and one experiment's time per generation on six machines. |
 
 ## The shortest path
 

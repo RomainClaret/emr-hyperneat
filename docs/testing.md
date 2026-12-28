@@ -37,17 +37,15 @@ JAX_PLATFORMS=gpu pytest emr_hyperneat/tests/test_multi_gpu_strategies.py -m mul
 
 ### On a GPU
 
-The suite runs on a CUDA backend too: leave `JAX_PLATFORMS` unset. Four files have passed on one GPU
-only, an NVIDIA T4 (jax 0.6.1, `JAX_DEFAULT_MATMUL_PRECISION=highest`):
+The suite runs on a CUDA backend too: leave `JAX_PLATFORMS` unset. Of the four files 0.3.1 added,
 `test_substrate_recurrent_neuromodulation.py` and `test_substrate_compiled_forward.py` take GPU
-allowances sized from their failures on a T4 and an NVIDIA L4 (below), and
+allowances sized from their failures on an NVIDIA T4 and an NVIDIA L4 (below), and
 `test_multitask_after_compaction.py` and `test_global_softmax_axis.py` take allowances set for other
-comparisons, not measured on their cases. The tests this release adds or changes passed on a T4 too:
-`test_substrate_neuromodulation_refusals.py`, `test_evaluator_mode_and_list_form.py`,
-`test_guarded_softplus.py`, `test_the_branch_gating_cases_cover_both_pairings` and the configuration
-search of `test_an_output_at_the_overflow_threshold_can_overflow_in_one_forward_only`
-(`test_capabilities_and_public_steps`, which compares names, did not run there). Off the CPU the
-three new files compare outputs within allowances set for other comparisons
+comparisons, not measured on their cases. [Hardware](hardware.md#where-the-suite-has-run) lists GPU
+runs of these files and of the rest of the suite, with which version's code. Off the CPU
+the three files 0.3.2 added (`test_substrate_neuromodulation_refusals.py`,
+`test_evaluator_mode_and_list_form.py` and `test_guarded_softplus.py`) compare outputs within
+allowances set for other comparisons
 (`conftest.GPU_TRAJECTORY_RTOL`, and `conftest.CPU_CROSS_PROGRAM_ULPS` between the guarded and the
 published softplus), and bit for bit on any backend in two places: the modulation modes under node
 rule `anti` in `test_substrate_neuromodulation_refusals.py`, which the rule does not read, so they
@@ -63,9 +61,17 @@ are chosen per shape; the tests switch on `jax.default_backend()` through
 `conftest.assert_trajectories_agree` (`rtol` 1e-4, `conftest.GPU_TRAJECTORY_RTOL`, set from an RTX
 2080 Ti measurement whose largest difference was 3.4e-6). `test_recurrent_rule.py` takes that 1e-4
 of the compared array's largest value rather than of each value: under `drive_once` a GPU's
-scatter-add can round the same settling differently from run to run, and on an NVIDIA V100, L40S,
-A100 and H100 that moved a state near zero by more than 1e-4 of itself; the largest difference
-measured between two such settlings was 4.6e-6 of the array's largest value, on the H100. The
+scatter-add can round the same settling differently from run to run, and on an NVIDIA V100 (PCIe,
+32 GB), L40S, A100 (PCIe, 40 GB) and H100 NVL that moved a state near zero by more than 1e-4 of
+itself. Measured with 0.4.0's code (jax 0.6.1, matmul precision `highest`) over the 32 cases of its
+two settling comparisons (`test_a_node_rule_settles_as_the_partial_it_replaces` and
+`test_the_reused_step_settles_as_a_step_made_per_call`, one or four genomes of 40 positions), each
+path run three times, the largest difference between two settlings under XLA's defaults was 1.76e-6
+of the array's largest value on a V100, 9.6e-7 on an L40S, 1.08e-6 on an A100 and 4.64e-6 on an
+H100 NVL, so the allowance is over 21 times the largest. Under
+`XLA_FLAGS=--xla_gpu_deterministic_ops=true` every repeat and every comparison of the two paths was
+bit for bit on all four GPUs, and under XLA's defaults the `emr` rule without dynamic h->h
+aggregation repeated bit for bit too. The
 recurrent substrate API's forwards are compared on a GPU in the genomes that one ulp (a unit in the
 last place, the gap between adjacent float32 values) in the weights does not move past that
 `rtol` of 1e-4 (`test_substrate_recurrent.py`): with dynamic h->h aggregation a GPU's forward
@@ -83,7 +89,14 @@ by their shape. Two chunk sizes of the compiled feed-forward forward, two progra
 The CPU comparisons of both files are those under [On the CPU](#on-the-cpu), below. The tests pin
 `jax_default_matmul_precision` to `highest` (conftest): on a GPU from Ampere on, JAX's default is
 TF32 (TensorFloat-32: float32's range with a 10-bit mantissa), whose rounding is far above these
-allowances.
+allowances. The package itself does not set it; [installation](installation.md#3-pick-a-backend)
+says how to.
+
+The two test files 0.4.3 changes, `test_golden.py` and `test_cppn_activations.py`, change what they
+compare on a TPU only ([On a TPU](#on-a-tpu)): on a GPU they make 0.4.2's comparisons, and
+`test_golden.py` makes its device comparison after its exact CPU check instead of before it. Neither
+has run on a GPU in its form from 0.4.3 on
+([Where the suite has run](hardware.md#where-the-suite-has-run)).
 
 On a GPU, under `pytest-xdist` set `XLA_PYTHON_CLIENT_PREALLOCATE=false`, otherwise every
 worker preallocates 75% of the first card; and run `test_depth_offload_gpu.py` (marker `cuda`) on its
@@ -107,7 +120,8 @@ export JAX_COMPILATION_CACHE_DIR=$HOME/.cache/emr-jax    # any writable director
 ### On a TPU
 
 Five files have run on one TPU model only, a TPU v5e (jax 0.6.1, libtpu 0.0.15,
-`JAX_DEFAULT_MATMUL_PRECISION=highest`). `test_smoke.py`, `test_execution_config.py` and
+`JAX_DEFAULT_MATMUL_PRECISION=highest`; [Hardware](hardware.md#where-the-suite-has-run) gives the
+hosts). `test_smoke.py`, `test_execution_config.py` and
 `test_query_mapping.py` pass there as they are (two cases of the last skip off the CPU, where `auto`
 always takes the vmap). `test_cppn_activations.py` and `test_golden.py` take allowances there, each
 twice the largest difference measured on the v5e, rounded up to one significant figure. `jnp.tanh`
@@ -117,6 +131,10 @@ the CPU's agrees within the file's 2e-6, so `test_cppn_activations.py` compares 
 below the CPU pin, and its mean 8.3e-6 relative below, so `test_golden.py`, whose exact check runs in
 a CPU subprocess as it does on a GPU, compares the TPU's own values with the pins within a relative
 3e-4. Both files pass on the v5e with these allowances.
+
+The v5e also computes the CPPN forward in a regime of its own, further from the x86 CPUs than any
+GPU at matmul precision `highest` in [How far devices agree](hardware.md#how-far-devices-agree),
+which also says to keep a v5e's results apart from CPU and GPU results.
 
 ### On the CPU
 
@@ -333,6 +351,8 @@ GitHub-hosted runners have no GPU; the nightly's runners logged four CPUs and 16
 
 The GPU tests are the only ones GitHub cannot run at all; they are excluded by marker, not
 skipped at runtime, and the local command above is the way to run them.
+[Hardware](hardware.md#where-the-suite-has-run) lists where the suite has run, the nightly's
+processors included, and what has not been verified.
 
 ## The paper-validation tests
 

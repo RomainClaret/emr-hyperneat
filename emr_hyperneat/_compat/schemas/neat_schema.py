@@ -10,7 +10,7 @@ All defaults verified against TensorNEAT library source code:
 - tensorneat/genome/default.py (network structure limits)
 """
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from typing import Optional, Literal
 from .base import (
     WeightConfig,
@@ -381,6 +381,19 @@ class SelectionConfig(BaseModel):
         ge=1,
         description="Minimum number of genomes in a species to survive",
         json_schema_extra=impl_meta(supported_by={"pureples", "tensorneat"})
+    )
+    # Strict: 'false' or 0 would otherwise pass for a bool
+    member_parents_only: StrictBool = Field(
+        default=False,
+        description=(
+            "Draw a species' parents and elites from its own members: at least min(2, members) "
+            "parents survive, and no more elites than members. Off, a species with fewer than "
+            "2 / survival_threshold members breeds its children beyond the elites from its best "
+            "member alone, and one with fewer members than genome_elitism that spawns more "
+            "children than members copies other species' genomes as elites. Either way a member "
+            "at -inf fitness ranks with other species' genomes"
+        ),
+        json_schema_extra=impl_meta(supported_by={"tensorneat"})
     )
 
     # Reproduction

@@ -348,6 +348,7 @@ class TensorNEATConfigGenerator:
             genome_elitism=selection_cfg.genome_elitism,
             survival_threshold=selection_cfg.survival_threshold,
             min_species_size=selection_cfg.min_species_size,  # Added (was in schema but not passed!)
+            member_parents_only=selection_cfg.member_parents_only,
             compatibility_threshold=species_cfg.compatibility_threshold,
             species_fitness_func=species_fitness_func,  # Added
             species_number_calculate_by=species_cfg.species_number_calculate_by,  # Added
@@ -439,6 +440,7 @@ class TensorNEATConfigGenerator:
             species_size=cppn_cfg.species.species_size,
             survival_threshold=cppn_selection_cfg.survival_threshold,
             genome_elitism=cppn_selection_cfg.genome_elitism,
+            member_parents_only=cppn_selection_cfg.member_parents_only,
             genome=DefaultGenome(
                 num_inputs=cppn_genome_cfg.num_inputs,
                 num_outputs=cppn_genome_cfg.num_outputs,

@@ -3,6 +3,139 @@
 Notable changes to the released `emr_hyperneat` package. The version tracks
 `emr_hyperneat/_version.py`.
 
+## 0.4.4
+
+No computed value changes under the default settings: this adds an opt-in NEAT selection setting,
+moves TensorNEAT to a version whose species update runs under JAX's x64 mode unpatched, corrects
+and extends the documentation of where and how the package was verified, and tightens one test's
+jax gate.
+
+### Changed
+
+- **TensorNEAT dcff5de** (from 5e6af0d). Its species update keeps one dtype per value: the
+  branches of its stagnation check, its stagnation update and its member count take the species
+  state's dtypes, and the rounding error of the spawn counts takes the counts' dtype before it is
+  added to them. Under JAX's x64 mode the update therefore traces without a patch and raises no
+  FutureWarning from that addition (an error in later jax). Under float32 nothing changes: the jaxpr
+  of EMR's NEAT ask and tell and the XLA-optimized HLO of its tell are identical, and 12 EMR runs of
+  30 generations give the same 1,800 values (an Apple M4 Max CPU, jax 0.6.1). Under x64 EMR gives
+  the bits 0.4.3 gave with its patch, in every NEAT state value of 100 recorded generations.
+
+### Added
+
+- `neat_selection.member_parents_only` (default `False`) decides where a species takes its parents
+  and elites. With `True` they come from its own members: at least min(2, members) survive as
+  parents, and the species keeps no more elites than members. With `False` a species with fewer than
+  2 / `survival_threshold` members breeds its children beyond the elites from its best member alone
+  (below 1 / `survival_threshold` members through a 0/0 draw, which returns that member on jax
+  0.6.1), and one with fewer members than `genome_elitism` that spawns more children than it has
+  members copies other species' genomes as elites: those with the highest population indices,
+  whatever their fitness. Under either value a member whose fitness is -inf (EMR's value for a NaN
+  fitness) ranks with other species' genomes. Any value other than `True` or `False` raises, and the
+  key placed in the `neat` block raises and names `neat_selection`. The setting is TensorNEAT's
+  `member_parents_only`, and both of the package's NEAT builds pass it.
+
+### Removed
+
+- `emr_hyperneat/x64_compat.py` and its call in `create_config`, which gave TensorNEAT's species
+  module a dtype-unifying `lax.cond` under x64: TensorNEAT dcff5de needs no patch.
+
+### Documentation
+
+- `docs/configuration.md`, "`neat` / population", describes `member_parents_only` and the species
+  whose parents and elites it changes; its "64-bit floats" says that TensorNEAT's species module
+  runs under x64 unpatched from the pin dcff5de on.
+- `docs/reproducing-experiments.md` covers 0.4.4 where it says which releases give the papers'
+  results.
+- `docs/hardware.md`, a new page, gathers where the package's tests have run, by device and by the
+  version whose code ran; the README's and `docs/README.md`'s tables of pages list it. Its figure,
+  in a light and a dark version (`docs/figures/hardware_agreement_light.png` and
+  `hardware_agreement_dark.png`, with the data in `hardware_agreement.csv`), shows how far the
+  outputs of the same CPPN queries lie from an x86 CPU's on three other x86 CPUs, an Apple M4 Max,
+  nine NVIDIA GPU models and a TPU v5e. The page says that the v5e computes the forward in a regime
+  of its own, that the forward and the generation 0 of `test_golden.py`'s configuration gave the
+  same bits on a one-chip host and on the first chip of an eight-chip host, and to keep a v5e's
+  results apart from CPU and GPU results.
+- `docs/hardware.md` gives, by device, how a CPPN query split into parts rounds apart from the same
+  positions in one batch.
+- `docs/hardware.md` lists where the suite has run with 0.4.2's, 0.4.3's and 0.4.4's code (with
+  0.4.4's, the suite on an Apple M4 Max), by processor, GPU and TPU, with what ran and how many
+  tests passed, and what has not been verified. It adds the GPU runs of earlier code: on V100s, the
+  four test files 0.3.1 added, with 0.4.0's and 0.4.1's code, and the suite with 0.4.1's; and on an
+  L40S, an A100 (PCIe, 40 GB) and an H100 PCIe, the four test files 0.4.1 added or changed, with its
+  code. `docs/testing.md`'s T4 runs move there with the code that ran them: the four files 0.3.1
+  added, with 0.3.1's code, and, with 0.3.2's, the tests 0.3.2 added or changed, which
+  `docs/testing.md` called the tests this release adds or changes.
+- The README shows the time per generation of one experiment on six machines, two CPUs and four
+  GPUs, in a light and a dark version (`docs/figures/speed_light.png` and `speed_dark.png`, with
+  every round in `speed.csv`), and `docs/hardware.md` gives the tables, how the times were taken
+  and how a ratio from them is scoped. The experiment ran with 0.4.3's code: XOR, feed-forward, the
+  h->h connection cache off, seed 42 and float32, at depths 3 to 7 and populations 150 and 1,000.
+- `docs/testing.md`'s GPU, TPU and CI sections point to that list. Its GPU section says that the two
+  test files 0.4.3 changes make 0.4.2's comparisons on a GPU and have not run on one in that form,
+  and its TPU section that the v5e computes the CPPN forward in a regime of its own, with a pointer
+  to `docs/hardware.md`'s advice to keep a v5e's results apart from CPU and GPU results.
+- `docs/testing.md` gives, for a V100 (PCIe, 32 GB), an L40S, an A100 (PCIe, 40 GB) and an H100 NVL,
+  the largest difference between two settlings in the settling comparisons of
+  `tests/test_recurrent_rule.py`, and that under `XLA_FLAGS=--xla_gpu_deterministic_ops=true` every
+  settling there repeated bit for bit and the two paths agreed. `docs/writing-experiments.md` says
+  so too, that the flag is not validated on whole runs, and that on an RTX 2080 Ti (jax 0.6.1,
+  matmul precision `highest`, a development version of 0.2.0) it put the substrate API's and the
+  generation loop's fitness of the same genomes up to 0.50 apart in a dynamic h->h aggregation
+  configuration (XLA's defaults: at most 0.0039) and gave one genome of a per-node-function
+  configuration NaN outputs.
+- `docs/installation.md` sets `JAX_DEFAULT_MATMUL_PRECISION=highest` for a GPU and says why: from
+  Ampere on, JAX's default matmul precision on a GPU is TF32, which changed the substrate EMR built
+  on a recorded run. `docs/testing.md` adds that the package itself does not set it, and
+  `docs/writing-experiments.md` points to it.
+- The README says that the bit-exact golden tests skip off jax 0.6.1, not off 0.6.x.
+
+### Tests and CI
+
+- `tests/test_configuration_parsing.py` checks that the setting reaches TensorNEAT's species
+  controller in both NEAT builds and on every island, that a value other than a bool raises, and, on
+  TensorNEAT's own small-species case, that `True` draws a species' parents and elites from its
+  members while `False` draws as a configuration without the key does and takes a small species'
+  extra elites by population index, not by fitness. A slow test compares short runs with the setting
+  on, off and absent.
+- `tests/test_x64.py` drops the tests of the removed patch. Its control now checks that
+  `create_config` leaves TensorNEAT's species module as it is and that three generations under x64
+  raise no FutureWarning from the spawn counts' addition; with TensorNEAT 5e6af0d the first tell
+  raises instead.
+- `tests/test_golden.py` runs `test_golden_xor_trajectory` only on jax 0.6.1, the version its values
+  were recorded on, as the other `golden_cpu` tests do; it ran on any jax 0.6.x. Its values have not
+  been checked on another version, and an install without the lockfile resolves jax 0.6.2.
+
+### Corrections to earlier entries
+
+- 0.4.0's entry says that, a node's update being a select, a batched forward gives the same bits
+  whatever the batch. For the positions of a query, that holds on the one arm64 CPU measured, an
+  Apple M4 Max, and not on the four x86 CPUs, nine NVIDIA GPU models and TPU v5e of
+  `docs/hardware.md`'s figure.
+  TensorNEAT 5e6af0d's forward of 150 evolved CPPNs, vmapped over the genomes and queried at 64, 66,
+  99, 300 and 1,024 positions in one batch and in 2, 3 and 4 parts (jax 0.6.1, float32), gave the
+  whole batch's bits in all 15 splits on the M4 Max under single-threaded Eigen, but not in 6 on the
+  x86 CPUs (single-threaded Eigen; up to 4.9e-7), 2 to 9 on the GPUs (matmul precision `highest`;
+  up to 7.2e-7) or 3 on the v5e (libtpu 0.0.15, `highest`; up to 5.4e-6), on outputs in [-1, 1];
+  `docs/hardware.md` gives each device and its settings. On those x86 CPUs and GPUs, TensorNEAT
+  49c193d, which 0.3.4 pins, gives 5e6af0d's bits in every query, so 0.4.0 changed none of these
+  values there. On the v5e no split of 49c193d's differs, and 5e6af0d's 1,024-position query in one
+  batch differs from 49c193d's by up to 5.4e-6.
+- 0.4.0's entry times a generation on "an x86 CPU (16 cores of a Xeon E5-2683 v4)". The process ran
+  on 16 logical CPUs of a two-socket Xeon E5-2683 v4 host, 8 cores of one socket and their
+  hyperthreads, with jax 0.6.1, float32 and `XLA_FLAGS=--xla_cpu_multi_thread_eigen=false`, and
+  each figure is a ratio of median generation times, the first generation left out, over 5
+  interleaved rounds (3 at population 1,000). Each figure times 0.3.4's engine with a prototype of
+  the change it measures, not 0.4.0's own code. The 0.63 at depth 3 and 0.50 at depth 5 in the
+  entry's TensorNEAT item were timed under the batched query with TensorNEAT 9b7267e's forward
+  (5e6af0d's parent, before the change that selects a summing node's activation as a batched
+  forward does); with 5e6af0d's forward and the same query a generation takes 0.64 of 0.3.4's time
+  at depth 3, and depth 5 was not timed with it. The 0.11, 0.13 and 0.55 in its query item time
+  5e6af0d's forward with every query mapped one genome at a time, as `auto` maps them on x86.
+- 0.4.1's entry gives the largest difference measured between two settlings of
+  `tests/test_recurrent_rule.py`, 4.6e-6, on an NVIDIA H100: that card is an H100 NVL, not the
+  H100 PCIe that `docs/hardware.md` lists for 0.4.1's code.
+
 ## 0.4.3
 
 No computed value changes: this release gives two test files allowances on a TPU and adds a TPU

@@ -311,9 +311,8 @@ def _configure_common(precision: str = None):
     """
     
     # Handle precision configuration
-    # Float32 by default, for speed. An existing JAX_ENABLE_X64 is respected. Under x64,
-    # TensorNEAT's species update fails to trace (two lax.cond calls whose branches differ in
-    # dtype), so EMR's create_config patches it (x64_compat.py) and EMR runs in float64 too.
+    # Float32 by default, for speed. An existing JAX_ENABLE_X64 is respected. Under x64 EMR runs
+    # in float64: TensorNEAT's species update keeps one dtype per value (its pin dcff5de).
     if 'JAX_ENABLE_X64' not in os.environ:
         # No existing setting, use provided precision or default
         if precision == 'float64':

@@ -93,7 +93,11 @@ give the same values on a CPU. Nor does 0.4.2: these papers' scripts pass their 
 can only come from `cppn_output_indices` and the substrate API, and the hidden-to-hidden `product`
 and `maxabs` it corrects act only under `hh_aggregation_mode: dynamic`; none of these papers'
 scripts sets or uses any of the three. Its data fetcher's retries change no computed value. Nor does
-0.4.3, which changes only two test files and the documentation.
+0.4.3, which changes only two test files and the documentation. Nor does 0.4.4: its
+`neat_selection.member_parents_only` is off unless a configuration sets it, and none of these
+papers' scripts sets it. The TensorNEAT version it moves to changes only its species update, and
+only under JAX's x64 mode, which none of these scripts enables: under float32, EMR's NEAT step is
+the same JAX program as before.
 
 The paper-validation tests check each paper's recorded values on every release.
 

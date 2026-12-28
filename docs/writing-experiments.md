@@ -184,13 +184,26 @@ contrast is the subject of one of the papers.
   `run_generation` pauses a few seconds and the algorithm prints `initializing` / `initializing
   finished`. That is normal, not a hang; later generations are fast.
 - **Runs are deterministic on a CPU.** The same `seed` and config produce identical results every
-  time. On a GPU, a sum taken with a scatter-add accumulates in no fixed order, so a configuration
-  that sums that way does not repeat bit for bit. Dynamic h->h aggregation (`hh_aggregation_mode:
-  dynamic`) sums that way, and multiplies that way for `product`: on an RTX 2080 Ti, two
-  evaluations of one generation put a genome's fitness up to 8.9e-4 apart, which can change which
-  genomes are selected. So does the `drive_once` settling rule at every step, whatever the
-  aggregation: on an NVIDIA L4 one program of the neuromodulated recurrent substrate forward
-  repeated its outputs only within 1.74e-4.
+  time. On a GPU, under XLA's defaults, a sum taken with a scatter-add accumulates in no fixed
+  order, so a configuration that sums that way does not repeat bit for bit. Dynamic h->h aggregation
+  (`hh_aggregation_mode: dynamic`) sums that way, and multiplies that way for `product`: on an RTX
+  2080 Ti, two evaluations of one generation put a genome's fitness up to 8.9e-4 apart, which can
+  change which genomes are selected. So does the `drive_once` settling rule at every step, whatever
+  the aggregation: on an NVIDIA L4 one program of the neuromodulated recurrent substrate forward
+  repeated its outputs only within 1.74e-4. With `XLA_FLAGS=--xla_gpu_deterministic_ops=true`, 32
+  small settling cases (one or four genomes of 40 positions; jax 0.6.1, matmul precision `highest`,
+  0.4.0's code) repeated bit for bit on an NVIDIA V100 (PCIe, 32 GB), L40S, A100 (PCIe, 40 GB) and
+  H100 NVL, where 21 to 24 of them did not under XLA's defaults, and the two settling programs each
+  case compares agreed bit for bit. The flag has not been validated on whole runs. On an RTX 2080 Ti
+  with jax 0.6.1, matmul precision `highest` and a development version of 0.2.0 from before its
+  release, it put the substrate API's and the generation loop's fitness of the same genomes more
+  than 0.006 apart on 12 of 20 genomes of a dynamic h->h aggregation configuration (up to 0.50,
+  where XLA's defaults gave at most 0.0039), and gave one genome of a per-node-function
+  configuration NaN outputs. Its speed cost has not been measured.
+- **On a GPU, set the matmul precision.** On a GPU from Ampere on, JAX computes float32 matrix
+  products in TF32 unless `JAX_DEFAULT_MATMUL_PRECISION=highest` is set, and on a recorded run that
+  changed the substrate EMR built from generation 1 on (see
+  [installation](installation.md#3-pick-a-backend)).
 - **Fitness is in `[0, 1]`** (1.0 = a perfect solution). In a `run_generation` loop, "solved" is
   your own check, `best_fitness >= fitness_threshold`. The loop above decides when to stop. If you
   would rather hand that decision to the algorithm, `run_until_threshold(state, problem,

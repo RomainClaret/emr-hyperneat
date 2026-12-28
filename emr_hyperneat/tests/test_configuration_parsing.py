@@ -10,8 +10,11 @@ Tests cover:
 
 import copy
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 import pytest
+from tensorneat.common import State
 from conftest import (
     EMRHyperNEAT,
     create_base_config,
@@ -949,6 +952,7 @@ class TestNeatOperatorSettings:
         assert (species.compatibility_threshold, species.max_stagnation,
                 species.species_elitism) == (3.0, 20, 15)
         assert (species.genome_elitism, species.survival_threshold) == (15, 0.2)
+        assert species.member_parents_only is False
         assert (mutation.conn_add, mutation.node_add, mutation.conn_delete,
                 mutation.node_delete) == (0.5, 0.2, 0.5, 0.2)
 
@@ -958,6 +962,164 @@ class TestNeatOperatorSettings:
     def test_an_unknown_setting_is_refused(self, block, key):
         with pytest.raises(ValueError, match=f'{block} has no setting'):
             self._built(**{block: {key: 1}})
+
+
+class TestMemberParentsOnly:
+    """neat_selection.member_parents_only reaches TensorNEAT's species controller, where it
+    decides a small species' parents and elites; False, the default, draws as TensorNEAT does
+    without the setting.
+
+    The draw is TensorNEAT's own case (its test/test_species_parents.py) on the controller EMR
+    builds: a population of 20, survival_threshold 0.1 and genome_elitism 2, species 0 holding only
+    individual 3 and spawning 3 children, species 1 the 19 others. One member is fewer than
+    1 / survival_threshold = 10, so with the setting off species 0's parent probabilities are 0/0,
+    and fewer than genome_elitism, so its second elite is a genome of species 1.
+    """
+
+    @staticmethod
+    def _controller(**selection):
+        """The species controller EMR builds for the draw's population and selection settings."""
+        config = create_base_config(population_size=20)
+        config['algorithm_params']['emrhyperneat']['neat_selection'] = {
+            'genome_elitism': 2, 'survival_threshold': 0.1, **selection}
+        algorithm = EMRHyperNEAT()
+        algorithm.create_config(config)
+        return algorithm.neat_algo.species_controller
+
+    @staticmethod
+    def _small_species_draw(controller, fitness=None):
+        """Species membership, then the parents (winner, loser) and the elite mask of the 20
+        children that ``controller._create_crossover_pair`` draws; unless given, fitness rises
+        with the population index."""
+        pop_size, slots = controller.pop_size, controller.species_size
+        assert pop_size == 20
+        species_keys = jnp.full((slots,), jnp.nan).at[:2].set(jnp.array([0.0, 1.0]))
+        idx2species = np.where(np.arange(pop_size) == 3, 0.0, 1.0)
+        spawn_number = jnp.zeros(slots, dtype=jnp.int32).at[:2].set(jnp.array([3, pop_size - 3]))
+        if fitness is None:
+            fitness = jnp.arange(pop_size, dtype=jnp.float32)
+        state = State(species_keys=species_keys, idx2species=jnp.asarray(idx2species))
+        winner, loser, elite_mask = controller._create_crossover_pair(
+            state, jax.random.key(0), spawn_number, fitness)
+        return idx2species, np.asarray(winner), np.asarray(loser), np.asarray(elite_mask)
+
+    def test_the_setting_reaches_the_species_controller(self):
+        assert self._controller(member_parents_only=True).member_parents_only is True
+        assert self._controller(member_parents_only=False).member_parents_only is False
+        assert self._controller().member_parents_only is False
+
+    def test_on_a_small_species_draws_only_its_own_members(self):
+        idx2species, winner, loser, elite = self._small_species_draw(
+            self._controller(member_parents_only=True))
+        # Every parent of species 0's three children is its only member, which is its one elite
+        assert winner[:3].tolist() == [3, 3, 3]
+        assert loser[:3].tolist() == [3, 3, 3]
+        assert elite[:3].tolist() == [True, False, False]
+        # Species 1's children have parents of species 1 only, at least two of them
+        assert (idx2species[winner[3:]] == 1).all()
+        assert (idx2species[loser[3:]] == 1).all()
+        assert len(set(winner[5:].tolist()) | set(loser[5:].tolist())) >= 2
+
+    def test_off_draws_as_without_the_setting(self):
+        off = self._small_species_draw(self._controller(member_parents_only=False))
+        idx2species, winner, loser, elite = off
+        # Two elites although species 0 has one member: the second copies individual 19, of
+        # species 1; the third child's parent probabilities are 0/0, and its parents are the member
+        assert winner[:3].tolist() == [3, 19, 3]
+        assert loser[:3].tolist() == [3, 19, 3]
+        assert elite[:3].tolist() == [True, True, False]
+        assert idx2species[19] == 1
+        # Without the key, the same draw
+        for given, absent in zip(off, self._small_species_draw(self._controller())):
+            np.testing.assert_array_equal(given, absent)
+
+    def test_off_takes_other_species_elites_by_index_not_fitness(self):
+        """Off, a small species' extra elites are the other species' genomes with the highest
+        population indices, whatever their fitness: with fitness falling as the index rises, the
+        second elite is still individual 19, now the least fit genome of species 1."""
+        fitness = jnp.arange(19, -1, -1, dtype=jnp.float32)
+        idx2species, winner, loser, elite = self._small_species_draw(
+            self._controller(member_parents_only=False), fitness)
+        assert winner[:2].tolist() == [3, 19]
+        assert loser[:2].tolist() == [3, 19]
+        assert elite[:2].tolist() == [True, True]
+        species_1_fitness = np.asarray(fitness)[idx2species == 1]
+        assert np.asarray(fitness)[19] == species_1_fitness.min()
+        assert np.asarray(fitness)[0] == species_1_fitness.max()
+
+    @pytest.mark.parametrize('value', ['true', 'false', 1, 0, None, np.bool_(True)])
+    def test_a_value_that_is_not_a_bool_is_refused(self, value):
+        with pytest.raises(ValueError,
+                           match=r'^neat_selection\.member_parents_only must be a bool, got '):
+            self._controller(member_parents_only=value)
+
+    @pytest.mark.parametrize('value', ['true', 1, 0])
+    def test_the_schema_refuses_a_value_that_is_not_a_bool(self, value):
+        """The schema refuses a non-bool value too, for the generator's direct users."""
+        from pydantic import ValidationError
+        from emr_hyperneat._compat.schemas import NEATConfig
+        with pytest.raises(ValidationError, match='member_parents_only'):
+            NEATConfig(selection={'member_parents_only': value})
+
+    def test_the_schema_defaults_to_off(self):
+        """Without the key, the generator's direct users get False in both NEAT builds."""
+        from tensorneat.common import ACT, AGG
+        from emr_hyperneat._compat.algorithms.tensorneat_config_generator import (
+            TensorNEATConfigGenerator)
+        from emr_hyperneat._compat.schemas import HyperNEATConfig, NEATConfig
+        assert NEATConfig().selection.member_parents_only is False
+        neat = TensorNEATConfigGenerator(NEATConfig()).build_neat_config(jax, ACT, AGG)
+        assert neat.species_controller.member_parents_only is False
+        cppn = TensorNEATConfigGenerator(HyperNEATConfig()).build_hyperneat_cppn_config(
+            jax, ACT, AGG)
+        assert cppn.species_controller.member_parents_only is False
+
+    @pytest.mark.parametrize('value', [True, False])
+    def test_the_generators_cppn_build_takes_the_setting(self, value):
+        """The generator's second NEAT build (HyperNEAT's CPPN, off EMR's path) passes it on."""
+        from tensorneat.common import ACT, AGG
+        from emr_hyperneat._compat.algorithms.tensorneat_config_generator import (
+            TensorNEATConfigGenerator)
+        from emr_hyperneat._compat.schemas import HyperNEATConfig
+        config = HyperNEATConfig(cppn={'selection': {'member_parents_only': value}})
+        neat = TensorNEATConfigGenerator(config).build_hyperneat_cppn_config(jax, ACT, AGG)
+        assert neat.species_controller.member_parents_only is value
+
+    def test_every_island_takes_the_setting(self):
+        """An island's engine is built from the run's configuration, the setting with it."""
+        config = create_base_config(max_depth=2, population_size=12)
+        block = config['algorithm_params']['emrhyperneat']
+        block['emr_hyperneat'].update(
+            multi_gpu_strategy='ISLAND_MODEL',
+            islands={'count': 2, 'populations': [6, 6], 'migration_interval': 0})
+        block['neat_selection'] = {'genome_elitism': 2, 'member_parents_only': True}
+        island = _silently(_silently(config)._island_engine_config(6))
+        assert island.population_size == 6
+        assert island.neat_algo.species_controller.member_parents_only is True
+
+    @pytest.mark.slow
+    def test_emrs_generation_loop_draws_with_the_setting(self):
+        """Through EMR's compiled tell, with species smaller than 2 / survival_threshold: on and
+        off breed different populations, and off breeds what a configuration without the key
+        breeds."""
+        def populations(**selection):
+            config = create_base_config(max_depth=2, population_size=20)
+            block = config['algorithm_params']['emrhyperneat']
+            block['neat_species'] = {'compatibility_threshold': 0.5}
+            block['neat_selection'] = {
+                'genome_elitism': 2, 'survival_threshold': 0.1, **selection}
+            algorithm = EMRHyperNEAT()
+            state = algorithm.initialize(
+                algorithm.create_config(config), XORProblem(), seed=DEFAULT_SEED)
+            for _ in range(3):
+                state, _ = algorithm.run_generation(state, XORProblem())
+            return np.asarray(state.pop_nodes), np.asarray(state.pop_conns)
+
+        on = populations(member_parents_only=True)
+        off = populations(member_parents_only=False)
+        for given, absent in zip(off, populations()):
+            np.testing.assert_array_equal(given, absent)
+        assert not all(np.array_equal(a, b, equal_nan=True) for a, b in zip(on, off))
 
 
 def _emr(config):
@@ -1888,6 +2050,7 @@ class TestUnknownKeysOutsideEmrHyperneatRaise:
         ('neat', 'conn_add_prob', 'the setting is neat_mutation.conn_add_prob'),
         ('neat', 'compatibility_threshold', 'the setting is neat_species.compatibility_threshold'),
         ('neat', 'survival_threshold', 'the setting is neat_selection.survival_threshold'),
+        ('neat', 'member_parents_only', 'the setting is neat_selection.member_parents_only'),
         ('neat', 'species_threshold',
          'the speciation threshold is neat_species.compatibility_threshold'),
         ('cppn', 'genomes', 'the settings of cppn are'),
