@@ -384,10 +384,11 @@ class SelectionConfig(BaseModel):
     )
     # Strict: 'false' or 0 would otherwise pass for a bool
     member_parents_only: StrictBool = Field(
-        default=False,
+        default=True,
         description=(
-            "Draw a species' parents and elites from its own members: at least min(2, members) "
-            "parents survive, and no more elites than members. Off, a species with fewer than "
+            "Draw a species' parents and elites from its own members (the default from 0.5.0): at "
+            "least min(2, members) parents survive, and no more elites than members. Off (0.4.4's "
+            "default and TensorNEAT's own draw), a species with fewer than "
             "2 / survival_threshold members breeds its children beyond the elites from its best "
             "member alone, and one with fewer members than genome_elitism that spawns more "
             "children than members copies other species' genomes as elites. Either way a member "

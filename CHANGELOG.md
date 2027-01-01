@@ -3,6 +3,86 @@
 Notable changes to the released `emr_hyperneat` package. The version tracks
 `emr_hyperneat/_version.py`.
 
+## 0.5.0
+
+Results change where a species is small: `neat_selection.member_parents_only` is on by default. The
+paper scripts pin it off, the draw of their published runs, so they give the values they gave, and
+the paper tests' pinned values are unchanged.
+
+### Changed defaults (the setting in parentheses restores 0.4.4)
+
+- **`neat_selection.member_parents_only: true`** (`false`, TensorNEAT's own draw, the only one of
+  0.1.0 to 0.4.3). A species takes its parents and elites from its own members. A run in which a
+  species with fewer members than `genome_elitism` (15 by default) spawns more children than it
+  has members, or one of 2 to fewer than 2 / `survival_threshold` members (2 to 9 at the default
+  0.2) spawns more children than `genome_elitism`, draws differently from 0.4.4 (at the defaults
+  the first case contains the second); other runs draw as before. The schema's `SelectionConfig`
+  defaults to `true` too, so the configuration generator's direct users get what EMR's
+  configurations get.
+
+### Papers
+
+- The scripts that build EMR pin `neat_selection: {member_parents_only: false}` (a block beside
+  `neat`, not inside `emr_hyperneat`) along with `variance_rule: legacy`, as their published runs
+  drew: literally in the E1, E2, E7, E8 and E9 runners of `emr-dynamic-functions` and its validator
+  `scripts/analysis/_validate_emr_port.py`, and in `emr-neuromodulation`'s
+  `multihead_palette_neuromodulation.py` (the four runners that drive it inherit it); through a new
+  `prototype_selection()` in the `scripts/runners/emr_settings.py` of three papers (all but
+  `emr-neuromodulation`), under the same `USE_PROTOTYPE_RULE_AND_SPLIT`, in E3, E4, E5, the ten
+  `benchmark_bio_*` runners, `run_gecco2026_experiments.py` and `run_statistical_validation.py`.
+  `probe_emr_config.py`, which runs one generation as a wiring check and records nothing, does not.
+  Only those lines, the imports of `prototype_selection`, a comment beside each literal pin,
+  `_validate_emr_port.py`'s printed header and the docstring sentences that list the pins change.
+
+### Documentation
+
+- `docs/configuration.md`: the defaults and "Changed in 0.5.0"; the pin in every recipe that
+  reproduces the prototype or 0.1.0 (the prototype's unified model, UNI, its node-list and
+  GPU-resident models and its generation loop, a 0.1.0 recurrent run, `extra_randkey_split`, depth
+  offload, the 0.2.0 note on the NEAT defaults); compaction's rounding in one measured case on an
+  Apple M4 Max; the `variance_rule` row names the runners' selection pin, and says that the
+  neuromodulation runner's published numbers came from the prototype engine rather than that it
+  reproduces them bit for bit.
+- `docs/reproducing-experiments.md`: the pins as a third edit of the paper scripts after their
+  release, a 0.5.0 sentence after 0.4.4's, and the prototype's equivalence with EMR under the pin.
+- `README.md`: the prototype's equivalence with EMR under the pin, and compaction's rounding in one
+  measured case on an Apple M4 Max.
+- `docs/testing.md`: the measured compaction case among the CPU exceptions, and the paper tests'
+  pins.
+- `docs/hardware.md`: where 0.5.0's code ran (the suite, slow tests included, on a Xeon E5-2683 v4;
+  part of the tests it changes on an Apple M4 Max) and that no GPU or TPU ran it; 0.4.4's run on
+  GitHub's x86 runners, its slow paper tests among them; and that 0.5.0 computes the timed values
+  with the pin.
+- The paper READMEs and `emr-dynamic-functions/REPRODUCIBILITY.md` name the pin along with
+  `variance_rule: legacy`. `emr-neuromodulation`'s README says that its published numbers came from
+  the prototype engine and reproduce on 0.1.0, where its note said that the EMR runners reproduce
+  them bit for bit.
+
+### Tests and CI
+
+- The tests that assert the default assert `true`; `false` keeps 0.4.4's draw, pinned as
+  TensorNEAT's own case, and a configuration without the key draws as `true` does
+  (`TestMemberParentsOnly` and `TestNeatOperatorSettings`, `test_configuration_parsing.py`). The
+  island test sets the non-default `false`, so it fails if an island drops the run's block.
+- `test_paper_imports.py` checks that every paper script that builds EMR, 23 of them, pins `false`,
+  literally or through `prototype_selection()`, `probe_emr_config.py` aside, reading each block's
+  entries in order as Python does (the last one wins), and that each `emr_settings.py` under a
+  paper's scripts gives the pin while its switch is on. `_paper_base_config()`
+  (`test_paper_validation.py`) pins `false` along with `variance_rule: legacy`, and the
+  configuration check of E2's shape carries the pin.
+- The tests that compare EMR with the prototype engine over generations pin `false` on EMR's side,
+  since the prototype drew as `false` does: `test_prototype_reference.py`, the prototype loop of
+  `test_generation_loop.py`, the UNI recipe of `test_unified_recipe.py`, and in `test_node_list.py`
+  the node-list twin of the prototype's recurrent-network variant and the recipe of its
+  GPU-resident variant. `capture_mode_baselines.py` pins `false` too, the draw of the records it
+  wrote (`baselines/`).
+- `TestCompactionEquivalence` (`test_recurrence_engages.py`): `plain` builds with the h->h cache
+  off, the package's default, so it tests compaction rather than a cache hit across a change of the
+  active set, which the new draw brings in the second generation; under the new draw an Apple M4
+  Max puts `dynamic_global_sin`'s compacted and full-grid runs one float32 ulp apart, so on the CPU
+  that case compares them as two compiled programs (`conftest.assert_close_across_programs`, 128
+  ulps).
+
 ## 0.4.4
 
 No computed value changes under the default settings: this adds an opt-in NEAT selection setting,

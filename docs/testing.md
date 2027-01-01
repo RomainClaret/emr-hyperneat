@@ -56,7 +56,8 @@ the T4's scatter-add, which accumulates in no fixed order, put the two settings'
 the palette case up to 8.8e-4 apart, so on a GPU `test_guarded_softplus.py` compares the recurrent
 forward's states and outputs there by shape and finiteness. The contracts that assert one
 computation across layouts (the execution modes, compaction on and off, the scan-chunked evaluation
-against its loop form) are bitwise on XLA:CPU and hold to float32 rounding on a GPU, where kernels
+against its loop form) are bitwise on XLA:CPU (but for one measured case under compaction,
+[below](#on-the-cpu)) and hold to float32 rounding on a GPU, where kernels
 are chosen per shape; the tests switch on `jax.default_backend()` through
 `conftest.assert_trajectories_agree` (`rtol` 1e-4, `conftest.GPU_TRAJECTORY_RTOL`, set from an RTX
 2080 Ti measurement whose largest difference was 3.4e-6). `test_recurrent_rule.py` takes that 1e-4
@@ -140,8 +141,15 @@ which also says to keep a v5e's results apart from CPU and GPU results.
 
 The CPU contracts hold bitwise on the arm64 and x86 processors the suite ran on, except where noted
 below. On x86, bucketed compaction can round a padded sum differently from `exact`, so the
-comparison of the standard and depth-offload modes runs both at exact shapes. And under XLA's
-default multi-threaded Eigen a Xeon E5-2683 v4 (AVX2, Advanced Vector Extensions 2) rounds two
+comparison of the standard and depth-offload modes runs both at exact shapes. Under compaction one
+case rounds apart on an Apple M4 Max:
+`TestCompactionEquivalence::test_compaction_preserves_results[dynamic_global_sin]`
+(`test_recurrence_engages.py`), a global `sin` activation, whose compacted and full-grid runs ended
+one float32 ulp apart in the second of two generations under 0.5.0's selection draw, so on the CPU
+it compares the two runs as two compiled programs, within 128 ulps
+(`conftest.assert_close_across_programs`). And
+under XLA's default multi-threaded Eigen a Xeon E5-2683 v4 (AVX2, Advanced Vector Extensions 2)
+rounds two
 compiled programs of one computation apart, so the recurrent substrate forward with and without
 `return_states` and the weights of the union and per-genome discovery at iteration level 2, each a
 comparison of two such programs, take an allowance under multi-threaded Eigen only
@@ -366,8 +374,13 @@ self-contained. They recompute fresh and do not need the downloaded result data.
 JAX_PLATFORMS=cpu pytest emr_hyperneat/tests/test_paper_validation.py -m "paper and not slow" -q
 ```
 
-Their golden values were recorded on each paper's own release, so they check that the current
-release still gives a paper's results. The exception is the bio-inspired paper's golden
+The paper runners and the tests' own configuration (`_paper_base_config()`) pin the published
+runs' level-0 rule and selection draw, `variance_rule: legacy` and
+`neat_selection.member_parents_only: false`, against the package's defaults (`canonical`, and
+`true` from 0.5.0); `test_paper_imports.py` checks that every paper script that builds EMR carries
+the second pin, `probe_emr_config.py`, a wiring check that records nothing, aside. The tests'
+golden values were recorded on each paper's own release, so they check that the current release
+still gives a paper's results. The exception is the bio-inspired paper's golden
 (`TestBioInspiredPaper`): its runner ran the prototype engine in 0.1.0 and is an EMR version from
 0.2.0, where the golden was recorded again. The `replicate` job (manual dispatch) checks the other
 direction: it builds every release that `papers/releases.json` names with `scripts/replicate.py` and

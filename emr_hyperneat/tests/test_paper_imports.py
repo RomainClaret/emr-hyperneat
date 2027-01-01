@@ -8,11 +8,19 @@ __main__, with the script's own folder first on the module path, as `python scri
 there. A script that does its work at module level is only compiled, and a script may exit when the
 results it reads are missing. Between scripts the modules loaded from the paper folder are dropped,
 so one script's local helper cannot stand in for another's.
+
+The scripts that build EMR also pin the selection draw their published runs had: from 0.5.0 EMR's
+default `neat_selection.member_parents_only` is True, and each of them sets False, literally or
+through its paper's emr_settings.prototype_selection(), as they pin `variance_rule: legacy`.
+probe_emr_config.py, which runs one generation as a wiring check and records nothing, does not.
 """
 
+import ast
+import importlib.util
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -93,3 +101,87 @@ def test_every_script_imports(paper):
     failed = {script: outcome for script, outcome in found.items() if outcome.startswith('ERROR')}
     assert not failed, json.dumps(failed, indent=1)
     assert set(found) == set(scripts)
+
+
+# A paper script builds EMR when it writes a configuration or calls the engine
+BUILDS_EMR = re.compile(r"""['"]algorithm_params['"]|create_config\(|EMRHyperNEAT\(""")
+EMR_BUILDERS = 23
+UNPINNED = {'emr-neuromodulation/scripts/analysis/probe_emr_config.py'}
+PUBLISHED_SELECTION = {'neat_selection': {'member_parents_only': False}}
+
+
+def _emr_builders():
+    """The paper scripts that build EMR, relative to papers/."""
+    folder = REPO / 'papers'
+    return sorted(str(p.relative_to(folder)) for p in folder.glob('*/scripts/**/*.py')
+                  if '__pycache__' not in p.parts and BUILDS_EMR.search(p.read_text()))
+
+
+def _emrhyperneat_blocks(tree):
+    """The values of every 'emrhyperneat' key in the script's dict literals."""
+    return [value for node in ast.walk(tree) if isinstance(node, ast.Dict)
+            for key, value in zip(node.keys, node.values)
+            if isinstance(key, ast.Constant) and key.value == 'emrhyperneat']
+
+
+def _ends_false(selection):
+    """Whether a neat_selection dict literal's last word on member_parents_only is the literal
+    False: the last such entry, with no ** spread after it that could set it again."""
+    result = False
+    for key, value in zip(selection.keys, selection.values):
+        if key is None:
+            result = False
+        elif isinstance(key, ast.Constant) and key.value == 'member_parents_only':
+            result = isinstance(value, ast.Constant) and value.value is False
+    return result
+
+
+def _pins_false(block):
+    """Whether an 'emrhyperneat' block ends with member_parents_only False. In a dict literal the
+    last entry wins, so the entries are read in order: a spread of prototype_selection() sets the
+    pin, a neat_selection literal sets what it ends with, and any other spread clears it."""
+    pinned = False
+    for key, value in zip(block.keys, block.values):
+        if key is None:
+            pinned = (isinstance(value, ast.Call) and not value.args and not value.keywords
+                      and getattr(value.func, 'id', None) == 'prototype_selection')
+        elif isinstance(key, ast.Constant) and key.value == 'neat_selection':
+            pinned = isinstance(value, ast.Dict) and _ends_false(value)
+    return pinned
+
+
+@pytest.mark.skipif(not PAPERS, reason="needs the repository checkout")
+def test_every_emr_script_pins_the_published_selection_draw():
+    """Every paper script that builds EMR pins member_parents_only False in each of its emrhyperneat
+    blocks, probe_emr_config.py aside. The count makes a scan that finds no script fail."""
+    builders = _emr_builders()
+    assert len(builders) == EMR_BUILDERS, builders
+    assert UNPINNED <= set(builders)
+    unpinned = {}
+    for rel in sorted(set(builders) - UNPINNED):
+        source = (REPO / 'papers' / rel).read_text()
+        blocks = _emrhyperneat_blocks(ast.parse(source))
+        if not blocks or not all(isinstance(b, ast.Dict) and _pins_false(b) for b in blocks):
+            unpinned[rel] = 'an emrhyperneat block without the pin'
+        elif ('prototype_selection()' in source and not re.search(
+                r'^from emr_settings import .*\bprototype_selection\b', source, re.M)):
+            unpinned[rel] = 'prototype_selection() not imported from emr_settings'
+    assert not unpinned, json.dumps(unpinned, indent=1)
+
+
+@pytest.mark.skipif(not PAPERS, reason="needs the repository checkout")
+def test_the_settings_helpers_give_the_published_selection_draw():
+    """Each paper's emr_settings.py gives the pin while its switch is on, as committed, and nothing
+    once it is off. Every emr_settings.py under a paper's scripts/ counts, so a fourth one beside a
+    script that imports it fails the count."""
+    paths = sorted(p for p in (REPO / 'papers').glob('*/scripts/**/emr_settings.py')
+                   if '__pycache__' not in p.parts)
+    assert len(paths) == 3, paths
+    for path in paths:
+        spec = importlib.util.spec_from_file_location(f'emr_settings_of_{path.parts[-4]}', path)
+        settings = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(settings)
+        assert settings.USE_PROTOTYPE_RULE_AND_SPLIT is True, path
+        assert settings.prototype_selection() == PUBLISHED_SELECTION, path
+        settings.USE_PROTOTYPE_RULE_AND_SPLIT = False
+        assert settings.prototype_selection() == {}, path

@@ -11,8 +11,9 @@ the cleaning and the forward with RN's own functions, and the recipe of GR, RN's
 variant, with GR, on the prototype's values recorded in the research repository
 (prototype_reference.prototype_value, CPU only): this package does not include the prototype engine.
 The port runs on states it rebuilds itself (EMR's initialize of a configuration's twin is RN's
-generation-0 state, EMR's tell with RN's fitness vector RN's next one), and each rebuilt population
-is checked against the digest RN recorded for it.
+generation-0 state, EMR's tell with RN's fitness vector RN's next one, the twin drawing parents and
+elites as RN did, with member_parents_only False), and each rebuilt population is checked against
+the digest RN recorded for it.
 """
 
 import copy
@@ -68,7 +69,9 @@ def _rn_config(depth, pop, preset='full_recurrent', level=2, steps=None, max_wei
 
 
 def node_list_twin(rn_config):
-    """The node-list twin of an RN configuration (the recipe of emr-configuration-checks.md)."""
+    """The node-list twin of an RN configuration (the recipe in docs/configuration.md, "The
+    prototype's node-list model"), which draws parents and elites as RN did: member_parents_only
+    False, EMR's default being True from 0.5.0."""
     params = copy.deepcopy(rn_config['algorithm_params'])
     block = params.pop('emrhyperneat')
     emr = block.pop('emr_hyperneat')
@@ -77,6 +80,7 @@ def node_list_twin(rn_config):
         recurrence = {'network_model': 'node_list'}
     emr['recurrence'] = recurrence
     block['emr_hyperneat'] = emr
+    block['neat_selection'] = {**block.get('neat_selection', {}), 'member_parents_only': False}
     params['emrhyperneat'] = block
     return {'algorithm_params': params}
 
@@ -642,10 +646,11 @@ def _gr_config(depth, variance, pop, preset='full_recurrent'):
 
 
 def gr_recipe(gr_config, band_threshold=GR_THRESHOLD_BAND, max_sparse_conns=None):
-    """GR's dense model at depth <= 4 on EMR's default model (the recipe of
-    emr-configuration-checks.md): per-genome discovery at level 1 with GR's threshold on the raw
-    CPPN output (|raw| > 0.1, as band_threshold max_weight * tanh(0.1)), no h->h cap below P^2,
-    the prototype's level-0 variance rule and GR's pre-ask split."""
+    """GR's dense model at depth <= 4 on EMR's default model (the recipe in docs/configuration.md,
+    "The prototype's node-list model"): per-genome discovery at level 1 with GR's threshold on the
+    raw CPPN output (|raw| > 0.1, as band_threshold max_weight * tanh(0.1)), no h->h cap below
+    P^2, the prototype's level-0 variance rule, GR's pre-ask split and its draw of parents and
+    elites (member_parents_only False, EMR's default being True from 0.5.0)."""
     params = copy.deepcopy(gr_config['algorithm_params'])
     block = params.pop('emrhyperneat')
     emr = block.pop('emr_hyperneat')
@@ -656,6 +661,7 @@ def gr_recipe(gr_config, band_threshold=GR_THRESHOLD_BAND, max_sparse_conns=None
                            **_classes('full_recurrent'), 'iteration_level': 1,
                            'activate_time': 20, 'max_sparse_conns': cap})
     block['emr_hyperneat'] = emr
+    block['neat_selection'] = {**block.get('neat_selection', {}), 'member_parents_only': False}
     params['emrhyperneat'] = block
     return {'algorithm_params': params}
 

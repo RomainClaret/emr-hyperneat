@@ -11,7 +11,8 @@ why.
 - **The prototype engine**, the engine that produced the published results. Release 0.1.0 ships
   it as a frozen module; 0.2.0 does not.
 
-With EMR pinned to `variance_rule: legacy` (the package default is `canonical`), EMR and the
+With EMR pinned to `variance_rule: legacy` and `neat_selection.member_parents_only: False` (the
+package defaults are `canonical` and, from 0.5.0, `True`), EMR and the
 prototype are **identical** in substrate discovery (byte-for-byte), RNG initialization, and the
 W1/W2 **feedforward** evaluation. They produce bit-identical gen-0 populations and gen-1 fitness.
 They diverge only where EMR deliberately reimplemented parts of the evaluation (below).
@@ -20,7 +21,7 @@ They diverge only where EMR deliberately reimplemented parts of the evaluation (
 
 | Experiments | Module | Notes |
 |---|---|---|
-| **E1** parity scaling, **E2** per-function, **E7** Two Spirals, **E8** depth, **E9** lts_low | **EMR** | feedforward (global activation). Reproduce the module **bit-for-bit** with `extra_randkey_split: True`, `pop_size: 150`, and `variance_rule: legacy`. |
+| **E1** parity scaling, **E2** per-function, **E7** Two Spirals, **E8** depth, **E9** lts_low | **EMR** | feedforward (global activation). Reproduce the module **bit-for-bit** with `extra_randkey_split: True`, `pop_size: 150`, `variance_rule: legacy`, and `neat_selection.member_parents_only: False`. |
 | **E3** population sensitivity | **The prototype** (published); **EMR** from 0.2.0 | `cppn_output` activation + per-node aggregation + palette evolution. |
 | **E4 / E5** recurrence | **The prototype** (published); **EMR** from 0.2.0 | recurrent (hidden->hidden) evaluation. |
 | **E6** gradient MLP baseline | none | plain JAX MLP, no HyperNEAT. |
@@ -45,12 +46,13 @@ EMR reimplemented the `cppn_output` activation/aggregation and recurrence forwar
 From 0.2.0 the three runners are EMR versions that run each experiment as it ran, on EMR's defaults:
 population 150 for E3 (the published arms labeled 200 and 1000 all ran at 150; the argument is kept
 and ignored) and 500 for E4 and E5, the recurrent presets at iteration level 2 (the published level;
-the preset default is 1 from 0.2.0), with the prototype's level-0 variance rule and random key
-split, which `scripts/runners/emr_settings.py` pins as the feedforward runners pin them (set to
-False, it runs EMR's defaults). Each runner's docstring says what differs, and each writes apart
-from the published runs, to `results/<experiment>_emr/` (E3 to the bio-inspired paper's
-`results/population_sensitivity_emr/`, as its published runs went to that paper's folder). The
-published runs reproduce on release 0.1.0, which ships the prototype engine:
+the preset default is 1 from 0.2.0), with the prototype's level-0 variance rule, random key split
+and, from 0.5.0, selection draw, which `scripts/runners/emr_settings.py` pins as the feedforward
+runners pin them (with its `USE_PROTOTYPE_RULE_AND_SPLIT` set to False, the three runners take
+EMR's defaults for these settings). Each runner's docstring says what differs,
+and each writes apart from the published runs, to `results/<experiment>_emr/` (E3 to the
+bio-inspired paper's `results/population_sensitivity_emr/`, as its published runs went to that
+paper's folder). The published runs reproduce on release 0.1.0, which ships the prototype engine:
 
 ```bash
 python scripts/replicate.py run emr-dynamic-functions --release 0.1.0 -- \
@@ -59,13 +61,15 @@ python scripts/replicate.py run emr-dynamic-functions --release 0.1.0 -- \
 
 ## The `extra_randkey_split` flag
 
-Two things differ between the **feedforward** paths of EMR and the prototype, and both are pinned by
-the runners. First, the prototype performs one extra `jax.random.split(state.randkey)` per
+Three things differ between the **feedforward** paths of EMR and the prototype, and all three are
+pinned by the runners. First, the prototype performs one extra `jax.random.split(state.randkey)` per
 generation before the ask (the prototype's `extra_randkey_split`, default `True`, which produced the
 paper); EMR's loop does not. Second, EMR's level-0 subdivision variance defaults to the canonical
 per-parent rule, while the frozen prototype engine hard-wires the legacy rule and takes no flag, so
-EMR must be pinned with `variance_rule: legacy`. The opt-in EMR config key
-`emr_hyperneat.extra_randkey_split` (default **False**, so EMR's normal behavior is unchanged)
+EMR must be pinned with `variance_rule: legacy`. Third, from release 0.5.0 EMR draws a species'
+parents and elites from its own members by default, while the prototype drew them as TensorNEAT
+does, so EMR must be pinned with `neat_selection.member_parents_only: False`. The opt-in EMR config
+key `emr_hyperneat.extra_randkey_split` (default **False**, so EMR's normal behavior is unchanged)
 restores that split, yielding bit-identical per-seed trajectories. The five feedforward runners set
 it to `True`.
 
@@ -87,5 +91,6 @@ prototype's trajectories of its 18 cells, recorded on release 0.1.0 by that rele
 the script and kept per CPU architecture in `scripts/analysis/prototype_trajectories.json` (with the
 command that recorded them). It reports 18/18 cells bit-identical, every generation's best fitness
 and the final random key, on arm64 and x86_64 with XLA_FLAGS unset and under
-`--xla_cpu_multi_thread_eigen=false` (it pins `variance_rule: legacy` and `extra_randkey_split` for
-the reasons above), and writes its comparison to `results/validate_emr_port_emr/validation.json`.
+`--xla_cpu_multi_thread_eigen=false` (it pins `variance_rule: legacy`, `extra_randkey_split` and
+`neat_selection.member_parents_only: False` for the reasons above), and writes its comparison to
+`results/validate_emr_port_emr/validation.json`.

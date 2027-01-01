@@ -1942,7 +1942,7 @@ class EMRHyperNEATChunking(BaseAlgorithm):
             'population_size': population_size,
             # NEAT operator settings from neat_mutation, neat_species and neat_selection, over
             # the defaults below, which are the values 0.1.0 applied to every run whatever a
-            # configuration asked for.
+            # configuration asked for, except member_parents_only: 0.1.0 drew with it off.
             'mutation': _neat_operator_block(algo_params, 'neat_mutation', {
                 'conn_add_prob': 0.5, 'conn_delete_prob': 0.5,
                 'node_add_prob': 0.2, 'node_delete_prob': 0.2,
@@ -1953,8 +1953,9 @@ class EMRHyperNEATChunking(BaseAlgorithm):
             }),
             'selection': _neat_operator_block(algo_params, 'neat_selection', {
                 'genome_elitism': 15, 'survival_threshold': 0.2,
-                # Off: TensorNEAT's default draw (docs/configuration.md, "neat / population")
-                'member_parents_only': False,
+                # On by default from 0.5.0; False gives 0.4.4's draw, TensorNEAT's own
+                # (docs/configuration.md, "neat / population")
+                'member_parents_only': True,
             }),
             'activation_options': ['tanh', 'sin', 'gauss'],
             'activation_default': 'tanh',

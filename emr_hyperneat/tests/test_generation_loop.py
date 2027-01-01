@@ -790,8 +790,10 @@ class TestWhileLoopRefusals:
 
 # The GPU loop of the prototype's base engine (release 0.1.0), through the seam. With the
 # prototype's level-0 rule and pre-ask key split (as the release's frozen-prototype test sets
-# them), the prototype's while_loop and EMR's give the same generations and final key, and the same
-# best of every generation to rounding (bit for bit in the design probe, depth 2, population 60).
+# them) and its selection draw (member_parents_only False on EMR's side, EMR's default being True
+# from 0.5.0), the prototype's while_loop and EMR's give the same generations and final key, and
+# the same best of every generation to rounding (bit for bit in the design probe, depth 2,
+# population 60).
 # The prototype's side comes through prototype_reference.py: live here, recorded on CPU for the
 # public release, so on another backend the comparison runs in a CPU subprocess.
 
@@ -868,6 +870,7 @@ def test_the_loop_equals_the_prototype_base_loop():
         extra_randkey_split=True,
         execution={'generation_loop': 'while_loop'},
     )
+    config['algorithm_params']['emrhyperneat']['neat_selection'] = {'member_parents_only': False}
     state = algorithm.initialize(algorithm.create_config(config), XORProblem(), seed=SEED)
     result = algorithm.run_until_threshold(state, XORProblem(), target_fitness=NO_STOP,
                                            max_generations=LOOP_GENERATIONS, collect_history=True)

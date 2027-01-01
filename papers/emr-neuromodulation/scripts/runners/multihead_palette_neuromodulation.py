@@ -431,6 +431,8 @@ def run_multihead_palette_experiment(
                     'compatibility_threshold': 2.5,
                     'max_stagnation': 40,
                 },
+                # The published runs drew parents and elites as TensorNEAT does
+                'neat_selection': {'member_parents_only': False},
             },
         },
     }

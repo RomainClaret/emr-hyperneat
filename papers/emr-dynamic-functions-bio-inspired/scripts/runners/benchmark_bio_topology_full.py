@@ -39,9 +39,9 @@ defaults except where noted:
       activation from the weight channel, and the aggregation block this runner nested in
       dynamic_functions changed nothing: the EMR version runs no per-node aggregation (aggregation
       mode disabled), as the published runs did.
-    - The prototype's level-0 variance rule and random key stream, as the published runs had them:
-      USE_PROTOTYPE_RULE_AND_SPLIT in emr_settings.py pins variance_rule legacy and
-      extra_randkey_split (False gives EMR's defaults).
+    - The prototype's level-0 variance rule, random key stream and selection draw, as the published
+      runs had them: USE_PROTOTYPE_RULE_AND_SPLIT in emr_settings.py pins variance_rule legacy,
+      extra_randkey_split and member_parents_only off (False gives EMR's defaults).
     - Results go to results/topology_sensitivity_single_task_emr/, apart from the published runs
       in results/topology_sensitivity_single_task/.
 
@@ -69,7 +69,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from classification_problems import ParityProblem
 from emr_hyperneat.emrhyperneat import EMRHyperNEAT
-from emr_settings import prototype_rule_and_split
+from emr_settings import prototype_rule_and_split, prototype_selection
 from palette_strategies.base_strategy import NUM_ACTIVATIONS, ACTIVATION_NAMES
 from palette_strategies.strategy_52_circadian_rhythm_dual import CircadianRhythmDualStrategy
 from palette_strategies.strategy_29_clonal_selection_dual import ClonalSelectionDualStrategy
@@ -161,6 +161,7 @@ def run_single_trial(
                     'pop_size': pop_size,
                     'species_size': 10,
                 },
+                **prototype_selection(),
             }
         }
     }

@@ -24,9 +24,9 @@ runs the experiments as they ran, on EMR's defaults except where noted:
     - with_lateral and with_self run the connection classes their names say. The prototype's variant
       ran both as hidden_only (its connection mask dropped their lateral and self connections), so
       these two arms depart from the published runs, which release 0.1.0 reproduces.
-    - The prototype's level-0 variance rule and random key stream, as the published runs had them:
-      USE_PROTOTYPE_RULE_AND_SPLIT in emr_settings.py pins variance_rule legacy and
-      extra_randkey_split (False gives EMR's defaults).
+    - The prototype's level-0 variance rule, random key stream and selection draw, as the published
+      runs had them: USE_PROTOTYPE_RULE_AND_SPLIT in emr_settings.py pins variance_rule legacy,
+      extra_randkey_split and member_parents_only off (False gives EMR's defaults).
     - Results go to results/gecco2026_emr/; the published files are in data/ (the data release).
 
 Usage:
@@ -59,7 +59,7 @@ import jax
 import jax.numpy as jnp
 
 from emr_hyperneat.emrhyperneat import EMRHyperNEAT
-from emr_settings import prototype_rule_and_split
+from emr_settings import prototype_rule_and_split, prototype_selection
 
 
 @dataclass
@@ -152,6 +152,7 @@ def run_single_experiment(
                     'output_activation': 'sigmoid',
                     'hidden_activation': 'tanh',
                 },
+                **prototype_selection(),
             }
         }
     }

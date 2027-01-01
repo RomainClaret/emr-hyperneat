@@ -1,7 +1,8 @@
 """EMR against the prototype's dynamic-functions variant, the engine of the published pre-migration
 results.
 
-On the shared feed-forward path, with extra_randkey_split and the legacy variance rule, EMR
+On the shared feed-forward path, with extra_randkey_split, the legacy variance rule and TensorNEAT's
+own selection draw (neat_selection.member_parents_only False; EMR's default is True from 0.5.0), EMR
 reproduces that variant bit for bit: the best fitness of every generation and the final randkey, for
 two activation functions and one seed (a compact form of the 18-cell check of
 papers/emr-dynamic-functions). The prototype's side comes through prototype_reference.py: run live
@@ -115,8 +116,8 @@ def _on_cpu(test_id):
 @pytest.mark.golden_cpu
 @pytest.mark.parametrize('activation', ['tanh', 'sin'])
 def test_emr_reproduces_the_prototype_trajectory(activation):
-    """EMR with extra_randkey_split equals the prototype's dynamic-functions variant: every
-    generation's best fitness and the final randkey."""
+    """EMR with extra_randkey_split and the prototype's selection draw equals the prototype's
+    dynamic-functions variant: every generation's best fitness and the final randkey."""
     if jax.default_backend() != 'cpu':
         _on_cpu(f'test_emr_reproduces_the_prototype_trajectory[{activation}]')
         return
@@ -125,9 +126,12 @@ def test_emr_reproduces_the_prototype_trajectory(activation):
     h_fits, h_key = prototype_value(
         'prototype_reference.frozen_trajectory', lambda: live('frozen_trajectory', *args), inputs=args
     )
-    e_fits, e_key = _trajectory(
-        _config('emrhyperneat', 'emr_hyperneat', activation), problem, seed=42
-    )
+    # EMR's side only: the prototype draws parents and elites as TensorNEAT does, and _config is
+    # also the prototype's recorded input
+    emr_config = _config('emrhyperneat', 'emr_hyperneat', activation)
+    emr_config['algorithm_params']['emrhyperneat']['neat_selection'] = {
+        'member_parents_only': False}
+    e_fits, e_key = _trajectory(emr_config, problem, seed=42)
     assert h_fits == e_fits, f'{activation}: trajectories diverge\n  prototype: {h_fits}\n  EMR: {e_fits}'
     np.testing.assert_array_equal(e_key, h_key, err_msg=f'{activation}: final randkey differs')
 

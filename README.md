@@ -192,8 +192,9 @@ Some published tables came from the **prototype engine**, a frozen module of rel
 reproduces them exactly. The releases from 0.2.0 on do not ship it: their runners for those
 tables are EMR versions, and the tests and the per-node paper's validator compare EMR with values
 recorded from the prototype. The prototype is bit-for-bit equivalent to EMR on the shared paths when
-EMR is pinned to `variance_rule: legacy` (the package default is `canonical`) and is given no
-`neat_*` settings.
+EMR is pinned to `variance_rule: legacy` (the package default is `canonical`) and
+`neat_selection.member_parents_only: false` (the default is `true` from 0.5.0), and is given no
+other `neat_*` setting.
 
 ### Scope
 
@@ -202,8 +203,8 @@ EMR is pinned to `variance_rule: legacy` (the package default is `canonical`) an
   and neuromodulation with multi-task evaluation (ALIFE).
 - **Infrastructure:** the execution modes, memory budgets, compaction, and multi-GPU strategies
   make the deep-substrate results runnable; they change cost, and results at most by float32
-  rounding (as compaction does on x86 CPUs and GPUs), except `truncate_variance_lookahead`,
-  off by default, which changes the substrate.
+  rounding (as compaction does on x86 CPUs and GPUs, and in one measured case on an Apple M4 Max),
+  except `truncate_variance_lookahead`, off by default, which changes the substrate.
 - **Extras in no paper:** `geometry_seeding` (tested, documented, off by default) and the
   programmatic multi-task options `two_module_mode` / `generalist_bonus_type`. No published result
   depends on them. See [configuration](docs/configuration.md) for each one's exact status.

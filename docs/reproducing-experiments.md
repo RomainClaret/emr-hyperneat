@@ -11,11 +11,13 @@ Each paper names the release its code was published with: the four papers below 
 its recorded runs on that release, which its [paper-validation
 tests](testing.md#the-paper-validation-tests) check. Release tags never move. The code of a paper's
 runners and analysis scripts is not edited after its release (0.2.0 rewrote only their comments and
-docstrings: apart from docstrings, their syntax trees match 0.1.0's), with two exceptions: in 0.2.0
-the scripts that ran the prototype engine became EMR versions, since 0.2.0 no longer ships that
-engine, and the neuromodulation validator `probe_emr_config.py`, which failed at import in 0.1.0,
-finds the shared runner. Each paper's README names them and how their published runs reproduce on
-0.1.0.
+docstrings: apart from docstrings, their syntax trees match 0.1.0's), with three exceptions: in
+0.2.0 the scripts that ran the prototype engine became EMR versions, since 0.2.0 no longer ships
+that engine, and the neuromodulation validator `probe_emr_config.py`, which failed at import in
+0.1.0, finds the shared runner; in 0.5.0, which makes `neat_selection.member_parents_only` true by
+default, every script that builds EMR (`probe_emr_config.py`, a wiring check that records nothing,
+aside) pins it false, the draw its published runs had, along with `variance_rule: legacy`. Each
+paper's README names them and how their published runs reproduce on 0.1.0.
 
 **With the script.** `scripts/replicate.py` builds a release in its own checkout,
 `.replicate/v<release>/`: a git worktree of the release tag, with the TensorNEAT submodule and a
@@ -53,14 +55,16 @@ otherwise. On 0.2.0, on a CPU:
 
 - The per-node paper's runners that use the `EMRHyperNEAT` class (E1, E2, E7, E8, E9;
   [below](#which-experiments-use-which-engine)) give the same fitness and evaluations as on 0.1.0,
-  bit for bit, on arm64 and x86 processors. Their per-generation metrics now also report the
-  population's species and topology, which 0.1.0 left empty.
+  bit for bit, on arm64 and x86 processors (on 0.5.0 too, through the selection draw they pin).
+  Their per-generation metrics now also report the population's species and topology, which 0.1.0
+  left empty.
 - The neuromodulation paper's multi-head runner, EMR by default in 0.1.0 and EMR only in 0.2.0,
   departs from 0.1.0:
   it passes `neat_species` (compatibility 2.5, stagnation 40), which 0.1.0 ignored and 0.2.0
   applies. A run for XOR and AND at population 50, seed 42, matches 0.1.0 through generation 4
   and differs from generation 5; with `neat_species` set to 0.1.0's defaults (3.0 and 20) it
-  matches 0.1.0 bit for bit. The paper's numbers come from the prototype engine, which the runner of
+  matches 0.1.0 bit for bit (on 0.5.0 with the selection draw the runner pins). The paper's numbers
+  come from the prototype engine, which the runner of
   release 0.1.0 can select through its `backend` parameter and which 0.2.0 removes.
 - The runners whose published runs used the prototype engine are EMR versions, so their results
   differ from the published runs: each paper's README gives the comparison, and the published runs
@@ -94,10 +98,13 @@ can only come from `cppn_output_indices` and the substrate API, and the hidden-t
 and `maxabs` it corrects act only under `hh_aggregation_mode: dynamic`; none of these papers'
 scripts sets or uses any of the three. Its data fetcher's retries change no computed value. Nor does
 0.4.3, which changes only two test files and the documentation. Nor does 0.4.4: its
-`neat_selection.member_parents_only` is off unless a configuration sets it, and none of these
-papers' scripts sets it. The TensorNEAT version it moves to changes only its species update, and
+`neat_selection.member_parents_only` was off unless a configuration set it, and none of these
+papers' scripts set it then. The TensorNEAT version it moves to changes only its species update, and
 only under JAX's x64 mode, which none of these scripts enables: under float32, EMR's NEAT step is
-the same JAX program as before.
+the same JAX program as before. 0.5.0 makes `member_parents_only` true by default, which changes the
+draw of a run with small species; every script of these papers that builds EMR
+(`probe_emr_config.py`, a wiring check that records nothing, aside) pins it false, the draw of their
+published runs, so on 0.5.0 they give the values above too.
 
 The paper-validation tests check each paper's recorded values on every release.
 
@@ -162,16 +169,16 @@ Not every published number came from the current `EMRHyperNEAT` class. Some came
 **prototype engine**, a frozen module that release 0.1.0 ships (0.2.0 removed it), which is
 bit-for-bit equivalent to EMR on
 the shared paths when EMR is pinned to `variance_rule: legacy` (the package default is `canonical`)
-and given no `neat_*` settings, and reproduces the exact numbers in the published tables on that
-release:
+and `neat_selection.member_parents_only: False` (the default is `True` from 0.5.0) and given no
+other `neat_*` setting, and reproduces the exact numbers in the published tables on that release:
 
 - **EMR (current class), published on EMR:** the `emr-dynamic-functions` E1/E2/E7/E8/E9 runners.
 - **EMR from 0.2.0, published on the prototype engine:** the `emr-neuromodulation` indirect-encoding
   runner; the `emr-dynamic-functions` E3/E4/E5 runners; the `emr-dynamic-functions-bio-inspired`
   bio-palette runners; and the `emr-hyperneat` optional from-scratch runners. Each runs its
   experiment as it ran, on EMR's defaults apart from the prototype's level-0 variance rule (and, for
-  the runners the frozen module ran, its random key split), which it pins, and writes apart from the
-  published runs; the published runs reproduce on 0.1.0
+  the runners the frozen module ran, its random key split) and its selection draw, which it pins,
+  and writes apart from the published runs; the published runs reproduce on 0.1.0
   (`python scripts/replicate.py run <paper> --release 0.1.0 -- <command>`).
 - **Checked against the prototype's recorded values:** the `emr-dynamic-functions` validator
   `scripts/analysis/_validate_emr_port.py` compares EMR with the prototype's trajectories of its 18

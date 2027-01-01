@@ -32,8 +32,9 @@ runs used (EMR or the prototype engine) and how they reproduce. It is the author
 The EMR runners (E1/E2/E7/E8/E9) bit-reproduce the published per-seed trajectories. E3/E4/E5 were
 published on the prototype engine, whose `cppn_output` and recurrent evaluations EMR computes
 differently. From 0.2.0 they are EMR versions that run each experiment as it ran on EMR's defaults,
-with the prototype's level-0 variance rule and random key split pinned
-(`scripts/runners/emr_settings.py`), as E1/E2/E7/E8/E9 pin them, and write to
+with the prototype's level-0 variance rule and random key split pinned, and from 0.5.0 its selection
+draw (`neat_selection.member_parents_only: False`; `scripts/runners/emr_settings.py`), as
+E1/E2/E7/E8/E9 pin them, and write to
 `results/<experiment>_emr/` (E3 to the bio-inspired paper's `results/population_sensitivity_emr/`,
 next to its published runs); the published runs reproduce on release 0.1.0 with `python
 scripts/replicate.py run emr-dynamic-functions --release 0.1.0 -- <command>` (see
@@ -114,5 +115,7 @@ DOI: [10.1162/ISAL.a.1042](https://doi.org/10.1162/ISAL.a.1042)
 ```
 
 > **Reproduction note:** the published runs used the legacy level-0 subdivision
-> rule. The EMR runners here pin `variance_rule: legacy` so they still reproduce the paper's
-> numbers bit for bit; the package default is `canonical` (see `docs/configuration.md`).
+> rule and TensorNEAT's own draw of parents and elites. The EMR runners here pin
+> `variance_rule: legacy` and `neat_selection.member_parents_only: False` so they still reproduce
+> the paper's numbers bit for bit; the package defaults are `canonical` and, from 0.5.0, `True`
+> (see `docs/configuration.md`).

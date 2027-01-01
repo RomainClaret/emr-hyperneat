@@ -117,6 +117,8 @@ def run_single_seed(seed: int) -> dict:
                     'pop_size': 150,  # repro: the prototype's pop-size bug ran the paper at 150 regardless of nominal; EMR honors config
                     'species_size': 10,
                 },
+                # The published runs drew parents and elites as TensorNEAT does
+                'neat_selection': {'member_parents_only': False},
             }
         }
     }

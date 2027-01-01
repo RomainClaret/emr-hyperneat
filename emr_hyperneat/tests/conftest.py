@@ -1272,11 +1272,15 @@ def cpu_multi_threaded_eigen() -> bool:
 #: chaotic genomes even under single-threaded Eigen on the M4 Max (the 18-function palette under
 #: steep_gate: one settling step 1 to 2 ulps apart, carried to order 1), so substrate_forward takes
 #: the outputs there from the program without states. Where two programs may round apart (the API
-#: against the loop, and the compiled feed-forward forward at two chunk sizes, on every CPU; the
-#: forward with and without return_states only under multi-threaded Eigen, cpu_multi_threaded_eigen,
-#: where the level-two discovery takes its own allowance) a comparison allows this many ulps of the
-#: compared values' largest finite magnitude: 128, 7.6e-6 to 1.5e-5 for outputs up to 1, six to
-#: thirteen times the largest difference the Xeon put between the two forwards. One settling step
+#: against the loop, and the compiled feed-forward forward at two chunk sizes, on every CPU; a
+#: global sin activation's compacted and full-grid generations, one ulp apart on the M4 Max in the
+#: one measured case (test_recurrence_engages.py's
+#: TestCompactionEquivalence::test_compaction_preserves_results[dynamic_global_sin], cause not
+#: established); the forward with and without return_states only under multi-threaded
+#: Eigen, cpu_multi_threaded_eigen, where the level-two discovery takes its own allowance) a
+#: comparison allows this many ulps of the compared values' largest finite magnitude: 128, 7.6e-6
+#: to 1.5e-5 for outputs up to 1, six to thirteen times the largest difference the Xeon put between
+#: the two forwards. One settling step
 #: too few moves an output by up to 1.0 in per_node_L2, full_recurrent_L1, hh_aggregation and
 #: drive_once_rule; full_recurrent_L2 settles to a fixed point and moves by 1.2e-7, which only a
 #: bitwise comparison sees. A comparison within one program stays bit for bit, except, under

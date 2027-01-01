@@ -25,12 +25,14 @@ import pytest
 
 from conftest import (  # type: ignore[import-not-found]
     XORProblem,
+    assert_close_across_programs,
     assert_trajectories_agree,
     create_base_config,
     create_config_with_aggregation,
     create_config_with_dynamic_functions,
     create_config_with_neuromodulation,
     create_config_with_recurrence,
+    exact_backend,
 )
 from emr_hyperneat import (
     EMRHyperNEAT,
@@ -280,15 +282,29 @@ class TestCompactionEquivalence:
     means all of them are built on the compact axis; if any were not, results would
     be silently misaligned rather than raising.
 
-    Bitwise on CPU. On a GPU the compact and full-axis reductions are lowered per
-    extent and round differently: on an RTX 2080 Ti the three neuromodulation presets
-    differ by up to 3.4e-6 relative (context gating) while the plain, dynamic-function
-    and aggregation cases agree bitwise; a misaligned array moves a fitness by 1e-2.
+    Bitwise on CPU, but for dynamic_global_sin. On a GPU the compact and full-axis
+    reductions are lowered per extent and round differently: on an RTX 2080 Ti the three
+    neuromodulation presets differ by up to 3.4e-6 relative (context gating) while the
+    plain, dynamic-function and aggregation cases agree bitwise; a misaligned array moves a
+    fitness by 1e-2.
+
+    plain runs with the h->h cache off, the package's default: with it on, the second
+    generation reuses the first's connections across a change of the active set (32 positions
+    to 16 under the default selection draw), which tests the cache, not compaction.
+    dynamic_global_sin (one sin activation for every hidden node): under the default
+    selection draw an Apple M4 Max put its compacted and full-grid runs one float32 ulp apart
+    in the second generation (0.935559809 against 0.935559869), the one case measured to round
+    apart, its cause not established; so on the CPU the two runs are compared as two compiled
+    programs (assert_close_across_programs).
     """
+
+    # Two compiled programs on the CPU (conftest.CPU_CROSS_PROGRAM_ULPS)
+    TWO_PROGRAMS = {"dynamic_global_sin"}
 
     FEATURES = [
         ("plain", lambda d, p: create_config_with_recurrence(
-            "hidden_only", max_depth=d, population_size=p, iteration_level=2)),
+            "hidden_only", max_depth=d, population_size=p, iteration_level=2,
+            hh_cache_enabled=False)),
         ("dynamic_cppn_output", lambda d, p: create_config_with_dynamic_functions(
             "cppn_output_4", recurrence_preset="hidden_only", max_depth=d,
             population_size=p)),
@@ -328,6 +344,9 @@ class TestCompactionEquivalence:
         )
         uncompacted = run_generations(config, ExecutionMode.STANDARD)[1]
 
+        if label in self.TWO_PROGRAMS and exact_backend():
+            assert_close_across_programs(compacted, uncompacted)
+            return
         assert_trajectories_agree(
             {"compacted": compacted, "uncompacted": uncompacted},
             f"{label}: compaction moved the result, so some per-position array was "

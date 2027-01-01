@@ -106,6 +106,10 @@ def base_config(
     # Record which level-0 subdivision rule produced these digests. Without this the
     # filename is the only thing distinguishing a canonical capture from a legacy one.
     emr.setdefault("variance_rule", "canonical")
+    # And the selection draw: the committed records predate 0.5.0's default
+    # (member_parents_only true) and drew with it off, so a new capture draws as they did.
+    config["algorithm_params"]["emrhyperneat"].setdefault(
+        "neat_selection", {"member_parents_only": False})
     return config
 
 

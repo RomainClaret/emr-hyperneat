@@ -952,7 +952,8 @@ class TestNeatOperatorSettings:
         assert (species.compatibility_threshold, species.max_stagnation,
                 species.species_elitism) == (3.0, 20, 15)
         assert (species.genome_elitism, species.survival_threshold) == (15, 0.2)
-        assert species.member_parents_only is False
+        # On by default from 0.5.0 (0.1.0 to 0.4.4 drew with it off)
+        assert species.member_parents_only is True
         assert (mutation.conn_add, mutation.node_add, mutation.conn_delete,
                 mutation.node_delete) == (0.5, 0.2, 0.5, 0.2)
 
@@ -966,8 +967,8 @@ class TestNeatOperatorSettings:
 
 class TestMemberParentsOnly:
     """neat_selection.member_parents_only reaches TensorNEAT's species controller, where it
-    decides a small species' parents and elites; False, the default, draws as TensorNEAT does
-    without the setting.
+    decides a small species' parents and elites. True is the default from 0.5.0; False restores
+    0.4.4's default, the draw TensorNEAT makes without the setting.
 
     The draw is TensorNEAT's own case (its test/test_species_parents.py) on the controller EMR
     builds: a population of 20, survival_threshold 0.1 and genome_elitism 2, species 0 holding only
@@ -1006,11 +1007,11 @@ class TestMemberParentsOnly:
     def test_the_setting_reaches_the_species_controller(self):
         assert self._controller(member_parents_only=True).member_parents_only is True
         assert self._controller(member_parents_only=False).member_parents_only is False
-        assert self._controller().member_parents_only is False
+        assert self._controller().member_parents_only is True
 
     def test_on_a_small_species_draws_only_its_own_members(self):
-        idx2species, winner, loser, elite = self._small_species_draw(
-            self._controller(member_parents_only=True))
+        on = self._small_species_draw(self._controller(member_parents_only=True))
+        idx2species, winner, loser, elite = on
         # Every parent of species 0's three children is its only member, which is its one elite
         assert winner[:3].tolist() == [3, 3, 3]
         assert loser[:3].tolist() == [3, 3, 3]
@@ -1019,19 +1020,20 @@ class TestMemberParentsOnly:
         assert (idx2species[winner[3:]] == 1).all()
         assert (idx2species[loser[3:]] == 1).all()
         assert len(set(winner[5:].tolist()) | set(loser[5:].tolist())) >= 2
+        # Without the key, the same draw: on is the default
+        for given, absent in zip(on, self._small_species_draw(self._controller())):
+            np.testing.assert_array_equal(given, absent)
 
-    def test_off_draws_as_without_the_setting(self):
-        off = self._small_species_draw(self._controller(member_parents_only=False))
-        idx2species, winner, loser, elite = off
+    def test_off_restores_tensorneats_own_draw(self):
+        """False gives the draw of 0.4.4 and earlier, TensorNEAT's without the setting."""
+        idx2species, winner, loser, elite = self._small_species_draw(
+            self._controller(member_parents_only=False))
         # Two elites although species 0 has one member: the second copies individual 19, of
         # species 1; the third child's parent probabilities are 0/0, and its parents are the member
         assert winner[:3].tolist() == [3, 19, 3]
         assert loser[:3].tolist() == [3, 19, 3]
         assert elite[:3].tolist() == [True, True, False]
         assert idx2species[19] == 1
-        # Without the key, the same draw
-        for given, absent in zip(off, self._small_species_draw(self._controller())):
-            np.testing.assert_array_equal(given, absent)
 
     def test_off_takes_other_species_elites_by_index_not_fitness(self):
         """Off, a small species' extra elites are the other species' genomes with the highest
@@ -1061,18 +1063,19 @@ class TestMemberParentsOnly:
         with pytest.raises(ValidationError, match='member_parents_only'):
             NEATConfig(selection={'member_parents_only': value})
 
-    def test_the_schema_defaults_to_off(self):
-        """Without the key, the generator's direct users get False in both NEAT builds."""
+    def test_the_schema_defaults_to_on(self):
+        """Without the key, the generator's direct users get True in both NEAT builds, as EMR's
+        configurations do."""
         from tensorneat.common import ACT, AGG
         from emr_hyperneat._compat.algorithms.tensorneat_config_generator import (
             TensorNEATConfigGenerator)
         from emr_hyperneat._compat.schemas import HyperNEATConfig, NEATConfig
-        assert NEATConfig().selection.member_parents_only is False
+        assert NEATConfig().selection.member_parents_only is True
         neat = TensorNEATConfigGenerator(NEATConfig()).build_neat_config(jax, ACT, AGG)
-        assert neat.species_controller.member_parents_only is False
+        assert neat.species_controller.member_parents_only is True
         cppn = TensorNEATConfigGenerator(HyperNEATConfig()).build_hyperneat_cppn_config(
             jax, ACT, AGG)
-        assert cppn.species_controller.member_parents_only is False
+        assert cppn.species_controller.member_parents_only is True
 
     @pytest.mark.parametrize('value', [True, False])
     def test_the_generators_cppn_build_takes_the_setting(self, value):
@@ -1086,22 +1089,25 @@ class TestMemberParentsOnly:
         assert neat.species_controller.member_parents_only is value
 
     def test_every_island_takes_the_setting(self):
-        """An island's engine is built from the run's configuration, the setting with it."""
+        """An island's engine is built from the run's configuration, the setting with it: the
+        non-default False (True is the default from 0.5.0), so an island that dropped the run's
+        block would fail here."""
         config = create_base_config(max_depth=2, population_size=12)
         block = config['algorithm_params']['emrhyperneat']
         block['emr_hyperneat'].update(
             multi_gpu_strategy='ISLAND_MODEL',
             islands={'count': 2, 'populations': [6, 6], 'migration_interval': 0})
-        block['neat_selection'] = {'genome_elitism': 2, 'member_parents_only': True}
+        block['neat_selection'] = {'genome_elitism': 2, 'member_parents_only': False}
         island = _silently(_silently(config)._island_engine_config(6))
         assert island.population_size == 6
-        assert island.neat_algo.species_controller.member_parents_only is True
+        assert island.neat_algo.species_controller.member_parents_only is False
+        assert island.neat_algo.species_controller.genome_elitism == 2
 
     @pytest.mark.slow
     def test_emrs_generation_loop_draws_with_the_setting(self):
         """Through EMR's compiled tell, with species smaller than 2 / survival_threshold: on and
-        off breed different populations, and off breeds what a configuration without the key
-        breeds."""
+        off breed different populations, and on, the default, breeds what a configuration without
+        the key breeds."""
         def populations(**selection):
             config = create_base_config(max_depth=2, population_size=20)
             block = config['algorithm_params']['emrhyperneat']
@@ -1117,7 +1123,7 @@ class TestMemberParentsOnly:
 
         on = populations(member_parents_only=True)
         off = populations(member_parents_only=False)
-        for given, absent in zip(off, populations()):
+        for given, absent in zip(on, populations()):
             np.testing.assert_array_equal(given, absent)
         assert not all(np.array_equal(a, b, equal_nan=True) for a, b in zip(on, off))
 
@@ -2118,7 +2124,7 @@ class TestUnknownKeysOutsideEmrHyperneatRaise:
 
     def test_a_per_node_paper_runner_configuration_is_silent(self):
         """The shape of emr-dynamic-functions E2 (E1, E7, E8 and E9 alike), which carries the inert
-        neat.species_size."""
+        neat.species_size and pins its published runs' selection draw."""
         config = {'algorithm_params': {'emrhyperneat': {
             'emr_hyperneat': {
                 'extra_randkey_split': True, 'initial_depth': 0, 'variance_rule': 'legacy',
@@ -2129,6 +2135,7 @@ class TestUnknownKeysOutsideEmrHyperneatRaise:
             'substrate': {'input_coords': [(-1.0, -1.0), (0.0, -1.0), (1.0, -1.0)],
                           'output_coords': [(0.0, 1.0)]},
             'neat': {'pop_size': 150, 'species_size': 10},
+            'neat_selection': {'member_parents_only': False},
         }}}
         _silently(config)
 

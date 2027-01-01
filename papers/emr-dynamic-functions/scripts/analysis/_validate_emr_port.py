@@ -8,10 +8,12 @@ Per-node activation function evolution runs on EMR-HyperNEAT, the engine this re
 prototype engine is the engine that produced the published results; release 0.1.0 ships it as a
 frozen module and 0.2.0 does not. EMR and the prototype are identical in substrate discovery, RNG
 initialization, AND the W1/W2 feedforward evaluation (global activation mode) once EMR runs the
-prototype's level-0 variance rule and its extra `jax.random.split` per generation before the ask
-(`variance_rule: legacy`, `extra_randkey_split: True`), as the EMR versions of this paper's runners
-pin them. The feedforward runners also pin `pop_size = 150`, because the prototype's pop-size wiring
-fixed the population at 150 regardless of the nominal value, while EMR honors the config.
+prototype's level-0 variance rule, its extra `jax.random.split` per generation before the ask and
+TensorNEAT's own draw of a species' parents and elites (`variance_rule: legacy`,
+`extra_randkey_split: True`, `neat_selection.member_parents_only: False`), as the EMR versions of
+this paper's runners pin them. The feedforward runners also pin `pop_size = 150`, because the
+prototype's pop-size wiring fixed the population at 150 regardless of the nominal value, while EMR
+honors the config.
 
 What is compared
 ----------------
@@ -83,6 +85,9 @@ def _config(fn, idx):
                                                 'palette_evolution': {'enabled': False}}},
         'substrate': {'input_coords': ic, 'output_coords': oc},
         'neat': {'pop_size': POP, 'species_size': 10},
+        # The prototype's draw of a species' parents and elites, TensorNEAT's own; EMR's default
+        # draws them from the species' own members.
+        'neat_selection': {'member_parents_only': False},
     }}}
 
 
@@ -135,9 +140,9 @@ def main():
              if record[name] != value]
     if xla_flags not in record['xla_flags']:
         notes.append(f"XLA_FLAGS {xla_flags!r} here, recorded under {record['xla_flags']}")
-    print(f"EMR (variance_rule legacy, extra_randkey_split) vs the prototype recorded on release "
-          f"{record['release']}, {arch}  |  Parity-{N_BITS}, pop={POP}, {GENS} gens, "
-          f"{len(FUNCS)} funcs x {len(SEEDS)} seeds\n", flush=True)
+    print(f"EMR (variance_rule legacy, extra_randkey_split, member_parents_only off) vs the "
+          f"prototype recorded on release {record['release']}, {arch}  |  Parity-{N_BITS}, "
+          f"pop={POP}, {GENS} gens, {len(FUNCS)} funcs x {len(SEEDS)} seeds\n", flush=True)
     for note in notes:
         print(f"  note: {note}", flush=True)
     cells = []

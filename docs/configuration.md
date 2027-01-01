@@ -68,7 +68,7 @@ These control the eager multi-resolution grid and the variance mask.
 | Key | Default | Recommended | Meaning |
 |---|---|---|---|
 | `initial_depth` | `0` | `0` | Force full subdivision through this level: in every execution mode, every level `l <= initial_depth` holds all `4^(l+1)` positions per genome, regardless of variance. `0` forces nothing. Above `0` this is the capacity control: `variance_threshold` alone stops subdividing at level 2-3, and selection favors smoother (lower-variance) CPPNs, so deep levels never populate on their own. |
-| `variance_rule` | `canonical` | `canonical` | Level-0 subdivision variance. `canonical`: per-parent variance over the four level-1 children (the rule every other level uses, the one streaming/depth_offload always used, and the one the papers describe); all three execution modes then compute the same substrate. `legacy`: the original standard-path rule (one scalar over level 0's own four weights, all-or-nothing subdivision of the level), which every published standard-path run used. The six EMR paper runners pin it to reproduce those numbers bit for bit (emr-dynamic-functions E1/E2/E7/E8/E9 and the neuromodulation multihead runner). The runners whose published runs used the frozen prototype engine, which hard-wires the legacy rule and takes no flag, run EMR from 0.2.0 and pin it as well, with `extra_randkey_split`, through their paper folder's `scripts/runners/emr_settings.py`. Every execution mode applies either rule; in 0.1.0 streaming and depth_offload ran the canonical rule under `legacy`. |
+| `variance_rule` | `canonical` | `canonical` | Level-0 subdivision variance. `canonical`: per-parent variance over the four level-1 children (the rule every other level uses, the one streaming/depth_offload always used, and the one the papers describe); all three execution modes then compute the same substrate. `legacy`: the original standard-path rule (one scalar over level 0's own four weights, all-or-nothing subdivision of the level), which every published standard-path run used. The six EMR paper runners pin it: emr-dynamic-functions E1/E2/E7/E8/E9, which reproduce those numbers bit for bit, and the neuromodulation multihead runner, whose published numbers came from the prototype engine (release 0.1.0 reproduces them). The other runners whose published runs used the frozen prototype engine (emr-dynamic-functions E3/E4/E5, the ten bio-inspired runners and emr-hyperneat's two runners), which hard-wires the legacy rule and takes no flag, run EMR from 0.2.0 and pin it as well, with `extra_randkey_split`, through their paper folder's `scripts/runners/emr_settings.py`. From 0.5.0 all of these runners also pin `neat_selection.member_parents_only: False`, the published runs' draw: the six EMR runners literally, the others through `prototype_selection()` in emr_settings.py. Every execution mode applies either rule; in 0.1.0 streaming and depth_offload ran the canonical rule under `legacy`. |
 | `max_depth` | `1` | `2` to `3` | Maximum grid depth. Candidate positions grow ~4x per level (depth 2 -> 84, 3 -> 340, 4 -> 1364). Higher depth = larger substrate = slower. |
 | `variance_threshold` | `0.03` | `0.03` | Minimum CPPN-output variance for a region to survive the mask. Lower = denser substrate. |
 | `division_threshold` | - | - | Read by nothing on the eager multi-resolution path (canonical ES-HyperNEAT subdivides on it; the eager path subdivides on `variance_threshold` and `initial_depth`). Supplying it raises a `DeprecationWarning` naming the live controls. |
@@ -365,7 +365,8 @@ with:
         "iteration_level": 1, "use_dense_discovery": True, "settling_rule": "drive_once",
         "hh_cache_enabled": True, "hh_cache_trigger": "time",  # UNI's default cache
     },
-}
+},
+"neat_selection": {"member_parents_only": False},  # UNI drew parents as TensorNEAT does
 ```
 
 For UNI's default block (`allow_hidden_to_hidden` alone, `enabled` false), set `enabled: true` with
@@ -460,12 +461,13 @@ agrees within 1e-6 (at most 2.4e-7 measured).
 To reproduce a node-list run of the prototype, rename its blocks to EMR's (`emrhyperneat`,
 `emr_hyperneat`), set `network_model: node_list`, write the prototype's connection classes out (the
 prototype defaulted them to true, EMR to false), give the prototype's preset as EMR's preset with
-`iteration_level: 2`, and drop the keys the prototype did not read on that path (`max_connections`,
-`extra_randkey_split`, the variance settings, and the substrate's `hidden_activation` and
-`output_activation`). The prototype's presets replaced the whole recurrence block; here the keys beside a
-preset override its values, as on the grid. The prototype's `enabled: false` or `preset:
-feedforward` ran the prototype's feed-forward grid model, not a node list, so its counterpart is
-EMR's default model.
+`iteration_level: 2`, set `"neat_selection": {"member_parents_only": False}` (the prototype drew
+parents and elites as TensorNEAT does), and drop the keys the prototype did not read on that path
+(`max_connections`, `extra_randkey_split`, the variance settings, and the substrate's
+`hidden_activation` and `output_activation`). The prototype's presets replaced the whole recurrence
+block; here the keys beside a preset override its values, as on the grid. The prototype's
+`enabled: false` or `preset: feedforward` ran the prototype's feed-forward grid model, not a node
+list, so its counterpart is EMR's default model.
 
 The prototype's GPU-resident variant of the same model ran a dense grid model at depth 4 and below
 and the node list above it. Its dense model is EMR's default model with:
@@ -483,7 +485,8 @@ and the node list above it. Its dense model is EMR's default model with:
         "activate_time": 20,          # its dense path read the preset's count
         "max_sparse_conns": 1860496,  # at least P**2 (1364**2 at depth 4): it had no cap
     },
-}
+},
+"neat_selection": {"member_parents_only": False},  # it drew parents as TensorNEAT does
 ```
 
 It kept a hidden-to-hidden weight where the raw CPPN output exceeded 0.1 in magnitude and ignored
@@ -494,8 +497,8 @@ counterpart there is the node-list model.
 
 ### Reproducing a 0.1.0 recurrent run
 
-0.2.0 changed the recurrence defaults. These keys restore 0.1.0's, under a preset or explicit
-settings:
+0.2.0 changed the recurrence defaults, and 0.5.0 the selection draw. These keys restore 0.1.0's,
+under a preset or explicit settings:
 
 ```python
 "emr_hyperneat": {
@@ -508,7 +511,8 @@ settings:
         "sparse_cap_policy": "truncate",   # 0.1.0 kept a genome's first pairs at the cap
     },
     "execution": {"compaction_bucket": "exact"},  # 0.1.0's array shapes, for x86 and GPUs
-}
+},
+"neat_selection": {"member_parents_only": False},  # 0.1.0's draw of parents and elites
 ```
 
 Six more depend on the configuration:
@@ -782,7 +786,7 @@ it** (see the scope note in the README).
 |---|---|---|
 | `fitness_mode` | `'mse'` | Fitness computation: `mse`, `accuracy`, `soft_accuracy`, `bce`, `hybrid`, `acc_mse` (accuracy plus 0.01 of 1 - MSE), `accuracy_confident` (accuracy plus 0.1 of the outputs' mean distance from 0.5) or `ce` (cross-entropy over softmax outputs), on every single-task evaluation path (in 0.1.0 the recurrent and neuromodulated paths always used `mse`). An unknown name raises; 0.1.0 scored it, and `acc_mse` and `accuracy_confident`, as MSE. Classification problems use the accuracy-style modes; `mse` is what the golden tests lock. A NaN fitness, from an overflowing network or a NaN target, becomes `-inf` before selection, and the generation's metrics report `nan_fitness_count`. |
 | `multi_gpu_strategy` | unset (`single_gpu`) | Case-insensitive string selecting the multi-GPU strategy: `"single_gpu"`, `"full_pipeline_parallel"`, `"streaming"`, `"eval_only_parallel"`, `"population_parallel_process"`, the split routes `"population_pmap"`, `"position_sharding"` and `"hybrid"`, or the island model `"island_model"`; the split routes read the `parallel` block and the island model the `islands` block ([below](#multi-device-routes-parallel-and-islands)). Thirteen older alias names are accepted and mapped onto those nine, here and in the constructor's `strategy` argument alike; an unknown value raises (0.1.0 warned and kept the default). `population_parallel_process` is not recommended: it is the least exercised path, and in development runs at population 1000 every worker ran out of GPU memory; a worker that fails raises. `eval_only_parallel` and `population_parallel_process` evaluate `tanh` nodes with sum aggregation and no neuromodulation, so they refuse dynamic functions, aggregation and neuromodulation. What each one parallelizes, and the fact that it engages only through `run_until_threshold`: [architecture](architecture.md#what-the-multi-gpu-strategies-parallelize). |
-| `extra_randkey_split` | `False` | `True` reproduces the per-generation PRNG split of the prototype engine (release 0.1.0 ships it), for bit-exact replication of the results recorded on it. Details: `papers/emr-dynamic-functions/REPRODUCIBILITY.md`. |
+| `extra_randkey_split` | `False` | `True` reproduces the per-generation PRNG split of the prototype engine (release 0.1.0 ships it), for bit-exact replication of the results recorded on it, with `neat_selection.member_parents_only: False` from 0.5.0 (the prototype's draw of parents and elites). Details: `papers/emr-dynamic-functions/REPRODUCIBILITY.md`. |
 | `locality_radius` | unset | Scales each input-to-hidden and hidden-to-output weight by `min(1, radius / distance)` between its endpoints, so distant connections are weakened. |
 | `fitness_rescale_variance` | unset | Scores `max(0, 1 - MSE / variance)` instead of `1 - MSE`, which spreads the fitness of targets with a small variance; must be positive (0.1.0 ignored a value that is not). |
 
@@ -881,16 +885,20 @@ emr_hyperneat:
 ## Execution mode
 
 Controls **where a generation's intermediate arrays live**, not what is computed. All three modes
-produce the same results (to float32 rounding where compaction rounds differently, on x86 CPUs and
-GPUs) for the configurations each accepts, under either `variance_rule`; they differ in peak
-memory. (In 0.1.0 streaming and depth_offload ignored `variance_rule: legacy`
-and ran the canonical rule.) This is what decides whether a given depth runs at all.
+produce the same results (to float32 rounding where compaction rounds differently: on x86 CPUs and
+GPUs, and in one measured case on an Apple M4 Max, a global `sin` activation whose compacted and
+full-grid runs ended one float32 ulp apart) for the configurations each accepts, under either
+`variance_rule`; they differ in peak memory. (In
+0.1.0 streaming and depth_offload ignored `variance_rule: legacy` and ran the canonical rule.) This
+is what decides whether a given depth runs at all.
 
 In 0.1.0 `depth_offload` split the random key before every selection step, which the other
 modes do only under `extra_randkey_split`, so from generation 1 a default depth-offload run bred
 another population than a standard run of the same seed. 0.2.0 draws the same keys in every
-mode. `extra_randkey_split: true` draws 0.1.0's keys there: a feed-forward depth-offload run then
-reproduces 0.1.0's bit for bit on a CPU, and a recurrent one does with the settings of
+mode. `extra_randkey_split: true` draws 0.1.0's keys there: with
+`"neat_selection": {"member_parents_only": False}`, 0.1.0's draw of parents and elites, a
+feed-forward depth-offload run then reproduces 0.1.0's bit for bit on a CPU, and a recurrent one
+does with the settings of
 [Reproducing a 0.1.0 recurrent run](#reproducing-a-010-recurrent-run).
 
 ```python
@@ -1008,8 +1016,9 @@ path's memory settings (here the loop runs the default path's own generation); i
 every call (here the loop is cached); it compared the best with the target cast to float32, which
 stops a generation early when the two meet below the target; and a NaN CPPN output at an inactive
 position made a genome NaN (here the weights are masked with `jnp.where`). Against the prototype
-engine's own loop (its level-0 rule and key split, depth 2, population 60) it gives the same
-generations and final key, and the same best of every generation to 1e-6
+engine's own loop (its level-0 rule, key split and draw of parents and elites,
+`neat_selection.member_parents_only: False`; depth 2, population 60) it gives the same generations
+and final key, and the same best of every generation to 1e-6
 (`emr_hyperneat/tests/test_generation_loop.py`).
 
 ## 64-bit floats
@@ -1040,18 +1049,24 @@ the defaults shown; an unknown setting raises:
                    "node_add_prob": 0.2, "node_delete_prob": 0.2},
 "neat_species":   {"compatibility_threshold": 3.0, "max_stagnation": 20, "species_elitism": 15},
 "neat_selection": {"genome_elitism": 15, "survival_threshold": 0.2,
-                   "member_parents_only": False},
+                   "member_parents_only": True},
 ```
 
-**Changed in 0.2.0.** 0.1.0 applied these defaults whatever a configuration set; drop the blocks to
-reproduce a 0.1.0 run that set them. Any other key in the `neat` block is not read: it raises (an
-operator setting placed there names its block), except `species_size`, which the per-node paper's
-runners carry and which is accepted.
+**Changed in 0.2.0.** 0.1.0 applied these defaults whatever a configuration set, but drew as
+`member_parents_only: False` does; to reproduce a 0.1.0 run that set them, drop the blocks and pin
+`member_parents_only` to `False` (below). Any other key in the `neat` block is not read: it raises
+(an operator setting placed there names its block), except `species_size`, which the per-node
+paper's runners carry and which is accepted.
+
+**Changed in 0.5.0.** `member_parents_only` is `True` by default. 0.1.0 to 0.4.4 drew as `False`
+does (0.4.4's default; the earlier releases had no setting). To reproduce a run of those releases,
+set `"neat_selection": {"member_parents_only": False}`, as the paper runners do.
 
 `member_parents_only` (`True` or `False`; any other value raises) decides where a species takes its
-parents and elites. With `True` they come from its own members: at least min(2, members) of them
-survive as parents (floor(`survival_threshold` x members) when that is more), and the species keeps
-no more elites than it has members. With `False`, the default, a species with fewer than
+parents and elites. With `True`, the default, they come from its own members: at least
+min(2, members) of them survive as parents (floor(`survival_threshold` x members) when that is
+more), and the species keeps no more elites than it has members. With `False`, TensorNEAT's own
+draw, a species with fewer than
 2 / `survival_threshold` members breeds its children beyond the elites from its best member crossed
 with itself (below 1 / `survival_threshold` members its parent probabilities are 0/0, and on
 jax 0.6.1 the draw returns that member), and a species with fewer members than `genome_elitism` that

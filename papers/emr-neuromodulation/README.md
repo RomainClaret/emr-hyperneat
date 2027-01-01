@@ -125,6 +125,9 @@ DOI: [10.1162/ISAL.a.968](https://doi.org/10.1162/ISAL.a.968)
 }
 ```
 
-> **Reproduction note:** the published runs used the legacy level-0 subdivision
-> rule. The EMR runners here pin `variance_rule: legacy` so they still reproduce the paper's
-> numbers bit for bit; the package default is `canonical` (see `docs/configuration.md`).
+> **Reproduction note:** the published runs used the prototype engine, with the legacy level-0
+> subdivision rule and TensorNEAT's own draw of parents and elites. The shared runner pins
+> `variance_rule: legacy` and `neat_selection.member_parents_only: False`, as those runs had them;
+> the package defaults are `canonical` and, from 0.5.0, `True` (see `docs/configuration.md`). The
+> published numbers reproduce on release 0.1.0
+> ([above](#reproducing-the-published-runs-on-release-010)).

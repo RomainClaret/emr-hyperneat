@@ -105,8 +105,10 @@ implementation, the prototype engine, which release 0.1.0 ships; their published
 (`gecco2026_*.json`, `statistical_validation_results.json`) reproduce on 0.1.0 with `python
 scripts/replicate.py run emr-hyperneat --release 0.1.0 -- <command>` from the repository root. From
 0.2.0 both run EMR-HyperNEAT, as the experiments ran, on EMR's defaults except the prototype's
-level-0 variance rule and random key split, which `scripts/runners/emr_settings.py` pins (set to
-False, it runs EMR's defaults): the hidden-to-hidden cache is off except in the caching ablation's
+level-0 variance rule, random key split and, from 0.5.0, selection draw
+(`neat_selection.member_parents_only: False`), which `scripts/runners/emr_settings.py` pins (with
+its `USE_PROTOTYPE_RULE_AND_SPLIT` set to False, they run EMR's defaults): the hidden-to-hidden
+cache is off except in the caching ablation's
 cache arms, and the multi-hop expansion composes each genome's own connections. `with_lateral` and
 `with_self` run the connection classes their names say, which departs from what the prototype engine
 ran: it ran both as hidden_only, and the published files hold those runs, which 0.1.0 reproduces.
@@ -122,7 +124,8 @@ right-hand column where the prototype engine of release 0.1.0 gave the left. A c
 generation of the first solve, or not solved, with the best fitness; one seed shows where the two
 engines agree and differ, not a solve rate. The statistical validation gives the same generations
 and best fitness on both engines, seed by seed (feed-forward evaluation, with the prototype's
-level-0 rule and key split pinned). The prototype engine's with_lateral and with_self runs equal its
+level-0 rule and key split pinned, and its selection draw, EMR's only one in 0.2.0, which the
+runners pin from 0.5.0). The prototype engine's with_lateral and with_self runs equal its
 hidden_only run, as it ran both as hidden_only; EMR runs their classes.
 
 | Run | Prototype engine (release 0.1.0) | EMR (release 0.2.0) |

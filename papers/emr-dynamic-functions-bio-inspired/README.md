@@ -67,8 +67,10 @@ python scripts/replicate.py run emr-dynamic-functions-bio-inspired --release 0.1
 Each EMR version runs its experiment as it ran, on EMR's defaults except where its docstring says:
 population 150 where the prototype variant ignored the population argument (the argument is kept and
 ignored), iteration level 2 for the recurrent topology runs, and the prototype's level-0 variance
-rule and random key split, which `scripts/runners/emr_settings.py` pins in every runner (set to
-False, it runs EMR's defaults). Its docstring says what differs from the published runs, and it
+rule, random key split and, from 0.5.0, selection draw
+(`neat_selection.member_parents_only: False`), which `scripts/runners/emr_settings.py` pins in every
+runner (with its `USE_PROTOTYPE_RULE_AND_SPLIT` set to False, the runners take EMR's defaults for
+these three). Each runner's docstring says what differs from the published runs, and each runner
 writes to `results/<dir>_emr/`, apart from the published runs in `results/<dir>/`. Run e.g. `python
 scripts/runners/benchmark_bio_grn_p5.py`; the analysis and figure regeneration above does not
 require them.

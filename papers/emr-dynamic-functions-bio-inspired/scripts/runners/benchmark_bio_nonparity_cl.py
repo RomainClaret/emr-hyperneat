@@ -25,9 +25,9 @@ noted:
     - The strategy's aggregation palette is not set on the algorithm. The prototype variant never
       read the palette this runner set, so in the published runs each node chose among all six
       aggregations; EMR applies a palette set on the algorithm, which would change the experiment.
-    - The prototype's level-0 variance rule and random key stream, as the published runs had them:
-      USE_PROTOTYPE_RULE_AND_SPLIT in emr_settings.py pins variance_rule legacy and
-      extra_randkey_split (False gives EMR's defaults).
+    - The prototype's level-0 variance rule, random key stream and selection draw, as the published
+      runs had them: USE_PROTOTYPE_RULE_AND_SPLIT in emr_settings.py pins variance_rule legacy,
+      extra_randkey_split and member_parents_only off (False gives EMR's defaults).
     - Results go to results/non_parity_cl_emr/, apart from the published runs in
       results/non_parity_cl/ (both per sequence).
 
@@ -55,7 +55,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from classification_problems import XORProblem
 from emr_hyperneat.emrhyperneat import EMRHyperNEAT
-from emr_settings import prototype_rule_and_split
+from emr_settings import prototype_rule_and_split, prototype_selection
 from classification_problems import ParityProblem, TwoMoonsProblem
 
 from palette_strategies.strategy_47_baseline_dual import BaselineDualStrategy
@@ -184,6 +184,7 @@ def run_nonparity_cl(
                         'pop_size': POPULATION,
                         'species_size': 10,
                     },
+                    **prototype_selection(),
                 }
             }
         }

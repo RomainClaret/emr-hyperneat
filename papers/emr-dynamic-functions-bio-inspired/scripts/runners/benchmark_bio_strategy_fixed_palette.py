@@ -23,9 +23,9 @@ noted:
     - Each node's activation and aggregation come from CPPN outputs of their own (EMR's
       aggregation block sits beside dynamic_functions), read from the node's self-connection
       query; the prototype averaged them over the node's input-to-node queries.
-    - The prototype's level-0 variance rule and random key stream, as the published runs had them:
-      USE_PROTOTYPE_RULE_AND_SPLIT in emr_settings.py pins variance_rule legacy and
-      extra_randkey_split (False gives EMR's defaults).
+    - The prototype's level-0 variance rule, random key stream and selection draw, as the published
+      runs had them: USE_PROTOTYPE_RULE_AND_SPLIT in emr_settings.py pins variance_rule legacy,
+      extra_randkey_split and member_parents_only off (False gives EMR's defaults).
     - Results go to results/non_osc_init_emr/, apart from the published runs in
       results/non_osc_init/.
 
@@ -52,7 +52,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from classification_problems import ParityProblem
 from emr_hyperneat.emrhyperneat import EMRHyperNEAT
-from emr_settings import prototype_rule_and_split
+from emr_settings import prototype_rule_and_split, prototype_selection
 from palette_strategies.strategy_52_circadian_rhythm_dual import CircadianRhythmDualStrategy
 from palette_strategies.strategy_29_clonal_selection_dual import ClonalSelectionDualStrategy
 from palette_strategies.strategy_16_stdp_dual import STDPDualStrategy
@@ -149,6 +149,7 @@ def run_single_trial(
                     'pop_size': POPULATION,
                     'species_size': 10,
                 },
+                **prototype_selection(),
             }
         }
     }

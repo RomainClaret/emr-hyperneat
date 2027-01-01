@@ -53,17 +53,20 @@ GOLD_TOL = 1e-5
 
 
 def _paper_base_config():
-    """`create_base_config()` pinned to the level-0 rule the papers were run under.
+    """`create_base_config()` pinned to the level-0 rule and the selection draw the papers were
+    run under.
 
-    The package default is ``variance_rule: canonical``; every published
-    EMR number predates it and was produced under ``legacy``. The paper runners carry
-    the pin themselves, so the tests that drive them inherit it, but the tests below
-    build their own config, so they must pin it explicitly or they silently assert
-    canonical-rule behavior under a paper-validation label.
+    The package defaults are ``variance_rule: canonical`` and, from 0.5.0,
+    ``neat_selection.member_parents_only: True``; every published EMR number predates both
+    and was produced under ``legacy`` with TensorNEAT's own draw (``member_parents_only:
+    False``). The paper runners carry the pins themselves, so the tests that drive them
+    inherit them, but the tests below build their own config, so they must pin them
+    explicitly or they silently assert the defaults' behavior under a paper-validation label.
     """
     from conftest import create_base_config
     cfg = create_base_config()
     cfg["algorithm_params"]["emrhyperneat"]["emr_hyperneat"]["variance_rule"] = "legacy"
+    cfg["algorithm_params"]["emrhyperneat"]["neat_selection"] = {"member_parents_only": False}
     return cfg
 
 # Oscillatory activation indices, per the bio runner's own definition.

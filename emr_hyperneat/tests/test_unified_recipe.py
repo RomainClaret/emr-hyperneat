@@ -8,6 +8,7 @@ emr_hyperneat: weight_threshold = band_threshold, variance_rule 'legacy', extra_
 recurrence: iteration_level 1, use_dense_discovery true, settling_rule 'drive_once',
     hh_cache_trigger
 'time' (with the cache on, as UNI's default was)
+neat_selection: member_parents_only false (UNI's draw, TensorNEAT's own; true by default from 0.5.0)
 
 and, for UNI's default block (allow_hidden_to_hidden alone, enabled false), enabled true with
 allow_lateral: UNI's connection classes there are forward and lateral pairs without self-loops, and
@@ -98,6 +99,7 @@ def uni_recipe(config, emr_overrides=None, recurrence_overrides=None):
                weight_threshold=emr.get('band_threshold', 0.3))
     emr.update(emr_overrides or {})
     block['emr_hyperneat'] = emr
+    block['neat_selection'] = {**block.get('neat_selection', {}), 'member_parents_only': False}
     params['emrhyperneat'] = block
     return {**config, 'algorithm_params': params}
 

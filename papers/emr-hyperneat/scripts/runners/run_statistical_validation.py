@@ -14,9 +14,9 @@ EMR version runs the experiment as it ran, on EMR's defaults:
     - Population 1000, feed-forward XOR with a bias input, tanh hidden and sigmoid output nodes,
       up to 100 generations, threshold 0.98, initial_depth 0 (the prototype module ignored
       initial_depth; 0 forces nothing).
-    - The prototype's level-0 variance rule and random key stream, as the published runs had them:
-      USE_PROTOTYPE_RULE_AND_SPLIT in emr_settings.py pins variance_rule legacy and
-      extra_randkey_split (False gives EMR's defaults).
+    - The prototype's level-0 variance rule, random key stream and selection draw, as the published
+      runs had them: USE_PROTOTYPE_RULE_AND_SPLIT in emr_settings.py pins variance_rule legacy,
+      extra_randkey_split and member_parents_only off (False gives EMR's defaults).
     - run_xor_experiment is the single run (release 0.1.0 named it after the prototype engine).
     - Results go to results/statistical_validation_emr/, apart from the published file in data/
       (the data release).
@@ -48,7 +48,7 @@ import jax
 import jax.numpy as jnp
 
 from emr_hyperneat.emrhyperneat import EMRHyperNEAT
-from emr_settings import prototype_rule_and_split
+from emr_settings import prototype_rule_and_split, prototype_selection
 
 
 @dataclass
@@ -114,6 +114,7 @@ def run_xor_experiment(
                     'output_activation': 'sigmoid',
                     'hidden_activation': 'tanh',
                 },
+                **prototype_selection(),
             }
         }
     }

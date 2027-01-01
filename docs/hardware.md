@@ -88,20 +88,38 @@ the genomes one at a time instead.
 0.4.2 and 0.4.3 share their engine code: in the package, 0.4.3 changes only `test_golden.py`,
 `test_cppn_activations.py` and the version. 0.4.4 adds the opt-in setting
 `neat_selection.member_parents_only` and moves TensorNEAT to dcff5de, whose change is to its species
-update under JAX's x64 mode. With these versions' code the suite has run as below, every run with
-jax 0.6.1 and matmul precision `highest` (`conftest.py` sets it).
-[Earlier code on GPUs](#earlier-code-on-gpus) gives the GPU runs of earlier versions' code.
+update under JAX's x64 mode. 0.5.0 makes that setting true by default, its only engine change. With
+0.4.2's to 0.5.0's code the suite has run as below, every run with jax 0.6.1 and matmul precision
+`highest` (`conftest.py` sets it). [Earlier code on GPUs](#earlier-code-on-gpus) gives the GPU runs
+of earlier versions' code.
 
+- **x86 CPU, 0.5.0**: a Xeon E5-2683 v4 under XLA's default multi-threaded Eigen. Under the
+  nightly's selection 3,523 tests passed and 1 skipped (`test_pmap_pipeline_class_constraint.py`,
+  which needs two devices), and all 93 slow tests outside the `multi_gpu`, `cuda` and `network`
+  markers passed, the 4-device case of `test_device_split.py` among them.
+- **arm64, 0.5.0**: on an Apple M4 Max under single-threaded Eigen, with 0.5.0's engine code and
+  paper scripts, these tests that 0.5.0 changes passed: `TestMemberParentsOnly` (its slow test
+  included), `TestNeatOperatorSettings` and the E2-shape check of `test_configuration_parsing.py`,
+  `test_prototype_reference.py`, the prototype loop of `test_generation_loop.py`,
+  `test_unified_recipe.py`, `TestAgainstLiveRN` but its slow test (`test_node_list.py`),
+  `test_paper_imports.py` and the fast paper tests, but for `TestDynamicFunctionsPaper`, whose
+  fixture ran past its 900 s limit on that shared machine; computed without the limit, its two
+  golden values (sin's and tanh's best fitness) equal the recorded ones.
+  `TestCompactionEquivalence`, `TestGRRecipe`, the slow paper tests (the bio-inspired paper's among
+  them), 0.5.0's form of `TestMemberParentsOnly::test_every_island_takes_the_setting` and of
+  `test_paper_imports.py`'s two pin checks, and the rest of the suite did not run there with
+  0.5.0's code.
 - **arm64, 0.4.4**: the suite on an Apple M4 Max (macOS) under single-threaded Eigen. Under the
   nightly's selection 3,521 tests passed and 1 skipped, and all 93 slow tests outside the
   `multi_gpu`, `cuda` and `network` markers passed; the 4-device case of `test_device_split.py`
   passed with its subprocess's 7,200 s limit lifted, having run past it on that shared machine.
-- **x86 CPUs, 0.4.2 and 0.4.3**: the nightly's selection (`-m "not slow and not multi_gpu"`; see
+- **x86 CPUs, 0.4.2 to 0.4.4**: the nightly's selection (`-m "not slow and not multi_gpu"`; see
   [What runs where](testing.md#what-runs-where)) under single-threaded Eigen on GitHub-hosted
-  runners, 3,507 tests passed and 1 skipped in each run, one of 0.4.2 and two of 0.4.3. Each file
-  runs on one shard's runner, so in a run each file ran on one of these processors: AMD EPYC 7763,
-  9V45 and 9V74 and Intel Xeon 6975P-C in all three runs, Intel Xeon 6973P-C in 0.4.2's and Intel
-  Xeon Platinum 8573C in 0.4.3's.
+  runners, 3,507 tests passed and 1 skipped in each run of 0.4.2's and 0.4.3's code, one of 0.4.2
+  and two of 0.4.3, and 3,521 passed and 1 skipped in one run of 0.4.4's, at its release commit.
+  Each file runs on one shard's runner, so in a run each file ran on one of these processors: AMD
+  EPYC 7763, 9V45 and 9V74 and Intel Xeon 6975P-C in all four runs, Intel Xeon 6973P-C in 0.4.2's
+  and Intel Xeon Platinum 8573C in 0.4.3's and 0.4.4's.
 - **Another x86 CPU, 0.4.2's engine code**: a Xeon E5-2683 v4 under XLA's default
   multi-threaded Eigen, with `test_data_release.py` and `test_device_split.py` as they were before
   0.4.2. Under the nightly's selection 3,489 tests passed and 2 skipped, and all 92 slow tests
@@ -117,12 +135,15 @@ jax 0.6.1 and matmul precision `highest` (`conftest.py` sets it).
   only in one comment and the version string (libtpu 0.0.15 on both); see
   [On a TPU](testing.md#on-a-tpu).
 
-This page records no run of 0.4.4's code on an x86 CPU, a GPU or a TPU, nor of its `multi_gpu`,
-`cuda` and slow `network` tests; the nightly runs its selection on x86 CPUs ([What runs
-where](testing.md#what-runs-where)). Not verified with 0.4.2's or 0.4.3's code: the rest of the
-suite on arm64, any test on a GPU but those three files on the RTX 3090, the `multi_gpu` tests, the
-slow tests of 0.4.2's `test_device_split.py`, any file on the v5e but those five, and any TPU but
-the v5e.
+This page records no run of 0.4.4's code on a GPU or a TPU, none of its slow tests on an x86 CPU
+but the 8 slow paper-validation tests (an Intel Xeon Platinum 8573C runner), and none of its
+`multi_gpu`, `cuda` and slow `network` tests; the nightly runs its selection on x86 CPUs ([What runs
+where](testing.md#what-runs-where)). Nor does it record a run of 0.5.0's code on a GPU or a TPU, or
+of its `multi_gpu`, `cuda` and slow `network` tests; the GPU runs on this page are of 0.4.3's and
+earlier code, whose GPU paths 0.5.0 leaves as they were. Not verified with 0.4.2's or 0.4.3's code:
+the rest of the suite on arm64, any test on a GPU but those three files on the RTX 3090, the
+`multi_gpu` tests, the slow tests of 0.4.2's `test_device_split.py`, any file on the v5e but those
+five, and any TPU but the v5e.
 
 ### Earlier code on GPUs
 
@@ -209,4 +230,5 @@ them holds only for its depth, population, pair of machines (CPU or GPU, and the
 used) and cache state: at depth 7 with population 1,000 and the cache off, the Xeon Gold 6542Y's 48
 cores take 26 times as long as the H100 NVL (20.3 s against 0.773 s), and the Xeon E5-2683 v4's 16
 cores 53 times as long (40.6 s). The times come from 0.4.3's code; 0.4.4 computes the same values
-under the default settings but was not timed.
+under the default settings, and 0.5.0 does with `neat_selection.member_parents_only: false`, but
+neither was timed.

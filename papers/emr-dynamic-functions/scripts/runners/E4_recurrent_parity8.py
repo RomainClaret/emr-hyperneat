@@ -20,10 +20,10 @@ version runs the experiment as it ran where EMR can, on EMR's defaults except wh
       EMR settles by its own rule (`h = f(input drive + recurrent input)` at every step), with the
       cache off and each genome's own connections: its defaults. Applied at every step, an unbounded
       function can overflow; the engine scores a genome whose fitness is NaN as -inf.
-    - The prototype's level-0 variance rule and random key stream, as the published runs had them:
-      USE_PROTOTYPE_RULE_AND_SPLIT in emr_settings.py pins variance_rule legacy and
-      extra_randkey_split (False gives EMR's defaults). The published configuration set
-      extra_randkey_split itself; the pin keeps it.
+    - The prototype's level-0 variance rule, random key stream and selection draw, as the published
+      runs had them: USE_PROTOTYPE_RULE_AND_SPLIT in emr_settings.py pins variance_rule legacy,
+      extra_randkey_split and member_parents_only off (False gives EMR's defaults). The published
+      configuration set extra_randkey_split itself; the pin keeps it.
     - Results go to results/recurrent_parity8_n30_emr/, apart from the published runs in
       results/recurrent_parity8_n30/.
 
@@ -50,7 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from classification_problems import ParityProblem
 
 from emr_hyperneat.emrhyperneat import ACTIVATION_LIST, EMRHyperNEAT
-from emr_settings import prototype_rule_and_split
+from emr_settings import prototype_rule_and_split, prototype_selection
 
 # Constants
 
@@ -172,6 +172,7 @@ def run_trial(
                     'pop_size': POP_SIZE,
                     'species_size': 10,
                 },
+                **prototype_selection(),
             }
         }
     }

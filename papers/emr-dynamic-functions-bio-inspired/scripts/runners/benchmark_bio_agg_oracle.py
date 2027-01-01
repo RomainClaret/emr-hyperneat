@@ -30,9 +30,9 @@ noted:
     - Each node's activation comes from a CPPN output of its own, read from the node's
       self-connection query (the prototype averaged it over the node's input-to-node queries); every
       node aggregates with min (EMR's aggregation block, global mode).
-    - The prototype's level-0 variance rule and random key stream, as the published runs had them:
-      USE_PROTOTYPE_RULE_AND_SPLIT in emr_settings.py pins variance_rule legacy and
-      extra_randkey_split (False gives EMR's defaults).
+    - The prototype's level-0 variance rule, random key stream and selection draw, as the published
+      runs had them: USE_PROTOTYPE_RULE_AND_SPLIT in emr_settings.py pins variance_rule legacy,
+      extra_randkey_split and member_parents_only off (False gives EMR's defaults).
     - Results go to results/agg_oracle_emr/, apart from the published runs in
       results/agg_oracle/.
 
@@ -60,7 +60,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from classification_problems import ParityProblem
 from emr_hyperneat.emrhyperneat import EMRHyperNEAT
-from emr_settings import prototype_rule_and_split
+from emr_settings import prototype_rule_and_split, prototype_selection
 from palette_strategies.base_strategy import ACTIVATION_NAMES, AGGREGATION_NAMES
 
 OSCILLATORY_INDICES = {4, 11, 12, 13, 15}
@@ -146,6 +146,7 @@ def run_single_trial(
                     'pop_size': POPULATION,
                     'species_size': 10,
                 },
+                **prototype_selection(),
             }
         }
     }
